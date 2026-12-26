@@ -12,6 +12,7 @@ export { Arrow };
 
 export default function Layout() {
   const c = config(); const { pathname, hash } = useLocation();
+  const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => {   // scroll to #sections and reset on page change
     if (hash && !hash.includes(":")) { const t = document.getElementById(hash.slice(1)); if (t) { t.scrollIntoView(); return; } }
     if (!pathname.startsWith("/code")) window.scrollTo(0, 0);
@@ -23,11 +24,13 @@ export default function Layout() {
     on(); window.addEventListener("scroll", on, { passive: true });
     return () => window.removeEventListener("scroll", on);
   }, [pathname]);
+  useEffect(() => setMenuOpen(false), [pathname, hash]);
   return (<>
     <a className="skip" href="#main">Skip to content</a>
     <header className={"top" + (atTop ? " at-top" : "")}><div className="wrap">
       <Link className="brand" to="/"><img src={url("assets/logo.svg")} alt="" width="26" height="26" />CodeForge</Link>
-      <nav aria-label="Main">
+      <button className="nav-toggle" type="button" aria-label={menuOpen ? "Close navigation" : "Open navigation"} aria-expanded={menuOpen} aria-controls="site-navigation" onClick={() => setMenuOpen((v) => !v)}><span></span><span></span><span></span></button>
+      <nav id="site-navigation" className={menuOpen ? "nav-open" : ""} aria-label="Main">
         <NavLink className="mid" to="/features">Features</NavLink>
         <NavLink className="mid" to="/guide">Guide</NavLink>
         <NavLink to="/docs">Docs</NavLink>

@@ -108,6 +108,14 @@ function newXterm(t) {
   pinchZoom(xt);
   // a selected URL → floating "open in browser" chip
   xt.onSelectionChange(() => { const u = t.xt && selectedUrl(t); if (u) showLinkChip(u); else hideLinkChip(); });
+  // Keep familiar desktop clipboard shortcuts inside the terminal without stealing Ctrl+C (SIGINT).
+  xt.attachCustomKeyEventHandler((e) => {
+    if (e.type !== "keydown" || !(e.ctrlKey || e.metaKey) || !e.shiftKey) return true;
+    const key = e.key.toLowerCase();
+    if (key === "c" && xt.hasSelection()) { e.preventDefault(); N.sys.clipboardSet(xt.getSelection()).catch(() => {}); return false; }
+    if (key === "v") { e.preventDefault(); N.sys.clipboardGet().then((value) => { if (value) xt.paste(value); }).catch(() => {}); return false; }
+    return true;
+  });
   // OSC 7770: "open;<abs path>" emitted by the `code`/`codeforge` command inside the shell
   xt.parser.registerOscHandler(7770, (data) => { const i = data.indexOf(";"); const verb = data.slice(0, i), arg = data.slice(i + 1); bus.emit("term:cmd", verb, arg, t); return true; });
   xt.parser.registerOscHandler(7, (data) => { try { const u = new URL(data); t.cwd = decodeURIComponent(u.pathname); } catch { /* ignore */ } return false; });
@@ -305,6 +313,9 @@ export async function pasteFromClipboard() { const t = get(); if (!t?.alive) ret
 
 function termMenu(t, x, y) {
   const url = selectedUrl(t) || urlUnderPoint(t, x, y);
+  const line = lineAtPoint(t, x, y);
+  const selected = t.xt.hasSelection() ? t.xt.getSelection().trim() : "";
+  const lineText = line ? t.xt.buffer.active.getLine(line - 1)?.translateToString(true).trim() : "";
   contextMenu([
     ...(url ? [
       { label: "Open Link in Browser", icon: "link-external", run: () => openInBrowser(url) },
@@ -313,7 +324,10 @@ function termMenu(t, x, y) {
       { separator: true },
     ] : []),
     { label: "Copy", icon: "copy", disabled: !t.xt.hasSelection(), run: () => N.sys.clipboardSet(t.xt.getSelection()) },
+    ...(selected ? [{ label: "Ask AI about selection", icon: "sparkle", run: () => bus.emit("ai:terminal", selected) }] : []),
+    ...(!selected && lineText ? [{ label: "Ask AI about this line", icon: "sparkle", run: () => bus.emit("ai:terminal", lineText) }] : []),
     { label: "Paste", icon: "clippy", run: pasteFromClipboard },
+    { label: "Select Line", icon: "selection", run: () => { if (line) t.xt.selectLines(line, line); } },
     { label: "Select All", run: () => t.xt.selectAll() },
     { separator: true },
     { label: "Clear", icon: "clear-all", run: () => t.xt.clear() },
@@ -322,6 +336,14 @@ function termMenu(t, x, y) {
     { separator: true },
     { label: "Kill Terminal", icon: "trash", danger: true, run: () => closeTerm(t.id) },
   ], x, y);
+}
+
+function lineAtPoint(t, x, y) {
+  try {
+    const screen = t.xt.element.querySelector(".xterm-screen"), r = screen.getBoundingClientRect();
+    const row = Math.max(0, Math.min(t.xt.rows - 1, Math.floor((y - r.top) / (r.height / t.xt.rows))));
+    return t.xt.buffer.active.viewportY + row + 1;
+  } catch { return 0; }
 }
 
 function profileMenu(x, y) {

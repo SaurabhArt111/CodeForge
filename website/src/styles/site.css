@@ -34,7 +34,14 @@ img{max-width:100%;display:block}
 .top nav a{text-decoration:none;padding:8px 12px;border-radius:8px;font-size:15px;color:var(--ink-2)}
 .top nav a:hover{background:var(--hover)}.top nav a[aria-current=page]{background:var(--hover);color:var(--ink)}
 .top nav a.cta{background:var(--cobalt);color:#fff}.top nav a.cta:hover{background:var(--cobalt-hi)}
+.nav-toggle{display:none;flex:none;width:42px;height:42px;padding:9px;border:1px solid var(--steel);border-radius:9px;background:var(--paper-2);color:var(--ink);cursor:pointer}
+.nav-toggle span{display:block;height:2px;margin:4px 0;background:currentColor;border-radius:2px}
 @media (max-width:720px){.top nav a:not(.cta):not(.keep){display:none}}
+@media (max-width:720px){
+  .top .wrap{height:58px;gap:10px}.top nav{display:none;position:absolute;top:calc(100% + 1px);left:0;right:0;margin:0;padding:10px var(--gutter) 14px;background:var(--paper);border-bottom:1px solid var(--steel);box-shadow:0 12px 24px #0003;align-items:stretch;flex-direction:column;gap:3px}
+  .top nav.nav-open{display:flex}.top nav a:not(.cta):not(.keep){display:block}.top nav a{padding:10px 12px}.top nav .theme-btn{align-self:flex-start}.top nav a.cta{justify-content:center;margin-top:4px}
+  .nav-toggle{display:block;margin-left:auto}
+}
 
 /* ---- buttons ---- */
 .btn{display:inline-flex;align-items:center;gap:10px;min-height:48px;padding:0 22px;border-radius:10px;font:600 16px var(--sans);text-decoration:none;border:2px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer}

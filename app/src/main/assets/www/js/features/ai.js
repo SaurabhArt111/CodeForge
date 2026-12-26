@@ -44,6 +44,7 @@ export async function init(api) {
   aterm.init(A, { approve, cancelled: () => !!streaming?.cancelled });
   aiedit.start(() => !!A.term?.list?.().some((t) => t.alive && t.mode === "linux"));   // live-sync files that a terminal tool (Claude Code, Codex …) rewrites
   A.bus.on("ai:selection", (kind) => selectionAction(kind));
+  A.bus.on("ai:terminal", (text) => askAboutTerminal(text));
   A.cmd.register({ id: "ai.new", title: "AI: New Chat", run: () => { A.showView("ai"); newChat(); } }); A.cmd.register({ id: "ai.focus", title: "AI: Focus Chat Input", run: () => { A.showView("ai"); inputEl?.focus(); } });
   A.cmd.register({ id: "ai.key", title: "AI: Set API Key…", run: () => setKey() }); A.cmd.register({ id: "ai.provider", title: "AI: Select Provider / Model…", run: pickProvider });
   A.cmd.register({ id: "ai.cli", title: "AI: Open Coding CLI (Claude Code, Codex, Copilot…)", run: cliMenu });
@@ -171,6 +172,20 @@ async function headersFor(p) { const k = await keyFor(p); const hd = authHeader(
 async function fetchModels(p) {
   const hd = await headersFor(p);
   if (p.catalog) { const r = await A.N.net.request({ url: p.catalog, headers: { ...hd, Accept: "application/json" }, timeoutMs: 15000 }); const j = JSON.parse(r.text); return j.map((x) => x.id).filter(Boolean); }
+  // Anthropic's model catalogue is paginated and lives under /v1/models (the
+  // Messages API uses that same /v1 prefix). Follow its cursor so the picker
+  // does not silently omit newer model IDs after the first page.
+  if (p.kind === "anthropic") {
+    const ids = []; let afterId = "";
+    for (let page = 0; page < 10; page++) {
+      const qs = new URLSearchParams({ limit: "100" }); if (afterId) qs.set("after_id", afterId);
+      const r = await A.N.net.request({ url: baseOf(p) + "/v1/models?" + qs, headers: hd, timeoutMs: 15000 });
+      if (r.status >= 400) return null;
+      const j = JSON.parse(r.text); ids.push(...(j.data || []).map((x) => x.id).filter(Boolean));
+      if (!j.has_more || !j.last_id || j.last_id === afterId) break; afterId = j.last_id;
+    }
+    return ids.length ? ids : null;
+  }
   const r = await A.N.net.request({ url: baseOf(p) + "/models", headers: hd, timeoutMs: 15000 }); if (r.status >= 400) return null;
   const j = JSON.parse(r.text); const arr = j.data || j.models || []; return arr.map((x) => x.id || x.name).filter(Boolean).sort();
 }
@@ -606,10 +621,19 @@ async function selectionAction(kind) {
   const ins = await A.prompt("What should the AI change?", { okLabel: "Go", placeholder: "e.g. convert to async/await" }); if (ins) send(`Edit the selected code: ${ins}\nReply with only the full replacement code in a single code block.`);
 }
 
+async function askAboutTerminal(text) {
+  const excerpt = String(text || "").trim().slice(-12000);
+  if (!excerpt) return A.toast("Select terminal output first", { kind: "warn" });
+  A.showView("ai"); setMode("chat");
+  await new Promise((r) => setTimeout(r, 40));
+  send(`Explain this terminal output and help me resolve any error. Start with the likely cause, then give safe, specific next steps.\n\n\`\`\`text\n${excerpt}\n\`\`\``);
+}
+
 // ---------------------------------------------------------------- tabs in the AI side bar: Chat | Claude Code | Codex | Gemini | Copilot
 // Each CLI tab is the real tool running in its own Linux terminal inside this side bar (installed on first use), next to CodeForge's own chat.
 let tabsEl, chatEl, cliEl, aiTab = "chat"; const cliTerms = new Map();   // cli id -> { t, el }
-const ALL_CLIS = ["claude", "codex", "gemini", "copilot"];
+// Keep every bundled CLI available in the tab picker; new entries only need to be added to CLIS.
+const ALL_CLIS = CLIS.map((c) => c.id);
 // Which CLI tabs are shown: those whose extension is installed (Claude Code, Codex …) plus the ones added with the + button.
 const extClis = new Set();
 const userClis = () => (A.settings.state.aiTabs ||= []);
@@ -628,7 +652,7 @@ function renderTabs() {
   const mk = (id, label) => h("button.ai-tab" + (aiTab === id ? ".on" : ""), { role: "tab", dataset: { tab: id }, onclick: () => selectTab(id), oncontextmenu: (e) => { e.preventDefault(); if (id !== "chat" && cliTerms.has(id)) A.contextMenu([{ label: "Restart " + label, icon: "refresh", run: () => { closeCli(id); selectTab(id); } }, { label: "Close " + label, icon: "close", run: () => { closeCli(id); selectTab("chat"); } }], e.clientX, e.clientY); } },
     label, cliTerms.has(id) ? h("span.ai-tab-dot", { title: "running" }) : null);
   tabsEl.replaceChildren(mk("chat", "Chat"), ...shownClis().map((id) => { const c = CLIS.find((x) => x.id === id); return c ? mk(id, c.name.replace(/^OpenAI | CLI$|^GitHub /g, "")) : null; }).filter(Boolean),
-    h("button.ai-tab.ai-tab-add", { title: "Add or remove a coding CLI tab (Claude Code, Codex, Gemini, Copilot)", "aria-label": "Add tab", onclick: tabMenu }, icon("add")));
+  h("button.ai-tab.ai-tab-add", { title: "Add or remove a coding CLI tab", "aria-label": "Add coding CLI tab", onclick: tabMenu }, icon("add")));
 }
 function closeCli(id) { const c = cliTerms.get(id); if (!c) return; cliTerms.delete(id); try { A.term.closeTerm(c.t.id); } catch { /* gone */ } c.el.remove(); renderTabs(); }
 export async function selectTab(id) {
