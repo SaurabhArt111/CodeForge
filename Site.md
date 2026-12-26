@@ -32,7 +32,7 @@ website/
 | `/downloads/` | `CodeForge-source.zip`, `apk.json`, and `CodeForge.apk` when one was found (`APK=…`, `website/downloads/`, or Gradle's output folder) |
 
 ## Running and changing it
-- `npm run dev` – Vite on :5180 for editing pages (proxying `/proxy` and `/site-config.js` to a `npm start` server on :8080 if you run one).
+- `npm run dev` – Vite on :5180 for editing pages. It serves `public/site-config.js` directly; only `/proxy` requires the optional Node server on :8080 (`npm start`).
 - `npm start` – serves `dist`. Environment variables: `PORT`, `HOST`, `SITE_DIR`, `APP_VERSION`, `APK_URL`, `PLAY_STORE_URL`, `GITHUB_URL`, `CONTACT_EMAIL`, `PROXY_ENABLED`, `PROXY_ALLOW`, `PROXY_ORIGIN`, `PROXY_RATE`, `PROXY_URL` (see DEPLOY.md).
 - Settings changes (Play link, APK link, contact) need **no rebuild** with the Node server: it regenerates `/site-config.js` from the environment on every request.
 - Project site on GitHub Pages (`https://user.github.io/CodeForge/`): build with `SITE_BASE=/CodeForge/ npm run build`; `.github/workflows/pages.yml` does this.
