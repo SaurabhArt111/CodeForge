@@ -11,17 +11,16 @@ let fails = 0; const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); 
 
   // ---- landing
   { const { page, logs } = await mk(); await page.goto(B + "/"); await page.waitForLoadState("networkidle");
-    ok(/Write code where you are/i.test(await page.textContent("h1")), "landing: headline");
-    ok((await page.getAttribute('a.btn.primary[href="/app/"]', "href")) === "/app/", "landing: primary CTA opens the web editor");
-    ok(await page.evaluate(() => [...document.images].every((i) => i.complete && i.naturalWidth > 0 || i.loading === "lazy")), "landing: images load");
-    const tabs = await page.$$('[role=tab]'); ok(tabs.length >= 5, "landing: feature tabs " + tabs.length);
-    await tabs[2].click(); await page.waitForFunction(() => document.querySelectorAll('[role=tab]')[2]?.getAttribute("aria-selected") === "true", null, { timeout: 5000 }).catch(() => {});
-    ok((await tabs[2].getAttribute("aria-selected")) === "true", "landing: clicking a topic scrolls to it and selects it");
-    // scrolling through the pinned section moves through the topics one by one
-    const sel = () => page.evaluate(() => [...document.querySelectorAll(".scrolly [role=tab]")].findIndex((t) => t.getAttribute("aria-selected") === "true"));
-    const at = async (k) => { await page.evaluate((k) => { const e = document.querySelector(".scrolly"); const run = e.offsetHeight - innerHeight; scrollTo(0, e.getBoundingClientRect().top + scrollY + run * (k + 0.5) / 6); }, k); await page.waitForTimeout(250); return sel(); };
-    const seen = []; for (const k of [0, 1, 2, 3, 4, 5]) seen.push(await at(k));
-    ok(seen.join() === "0,1,2,3,4,5", "landing: scrolling steps through the six topics in order (" + seen.join() + ")");
+    ok(/Build it on your phone/i.test(await page.textContent("h1")), "landing: headline");
+    ok((await page.getAttribute(".hero-cta .btn.primary", "href")) === "/download" && (await page.getAttribute(".hero-cta .textlink", "href")) === "/app/", "landing: one main button (the app), one link (the web editor)");
+    ok((await page.locator(".stage .co").count()) === 2, "landing: callouts point at the pictures");
+    await page.evaluate(async () => { for (let y = 0; y < document.body.scrollHeight; y += 400) { scrollTo(0, y); await new Promise((r) => setTimeout(r, 60)); } }); await page.waitForLoadState("networkidle");
+    ok(await page.evaluate(() => [...document.images].filter((i) => i.offsetParent).every((i) => i.complete && i.naturalWidth > 0)), "landing: images load");
+    ok(await page.evaluate(() => [...document.images].every((i) => i.hasAttribute("alt"))), "landing: every image has an alt text");
+    const row = page.locator("#agents"); await row.locator('[role=tab]:has-text("Review")').click(); await page.waitForTimeout(350);
+    ok((await row.locator(".row-shot.on img").first().getAttribute("src")).includes("agents-changes"), "landing: a caption switches the picture");
+    await page.keyboard.press("ArrowRight"); ok((await row.locator('[role=tab][aria-selected=true]').textContent()) === "New task", "landing: arrow keys move through the captions");
+    await page.click('.theme-pick button:has-text("Dark")'); ok((await page.getAttribute("html", "data-theme")) === "dark" && await page.isVisible(".stage .mid .only-dark"), "landing: dark theme shows dark screenshots");
     ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "landing: no horizontal scroll (desktop)");
     await page.screenshot({ path: "/tmp/site-landing.png", fullPage: true });
     ok(!logs.length, "landing: console clean " + logs.join(" | ")); }
@@ -47,7 +46,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); 
     ok((await page.getAttribute("a.badge", "href")).includes("play.google.com"), "download(play): badge links to configured Play URL");
     ok(!(await page.isVisible(".note:has-text(\"not been uploaded\")")), "download(apk): hint hidden"); await page.screenshot({ path: "/tmp/site-download-ready.png", fullPage: true }); }
   // ---- privacy
-  { const { page, logs } = await mk(); await page.goto(B + "/privacy"); await page.waitForLoadState("networkidle"); ok(/privacy/i.test(await page.textContent("h1")), "privacy: heading"); ok(!logs.length, "privacy: console clean " + logs.join(" | ")); }
+  { const { page, logs } = await mk(); await page.goto(B + "/privacy"); await page.waitForLoadState("networkidle"); ok(/privacy/i.test(await page.textContent("h1")), "privacy: heading"); const t = await page.textContent("main"); ok(/AI service you chose/.test(t) && /Report this reply/.test(t) && /Deleting your data/.test(t) && /Last updated/.test(t), "privacy: covers AI services, reports, deletion and has a date"); ok(!logs.length, "privacy: console clean " + logs.join(" | ")); }
   // ---- 404
   { const { page } = await mk(); const r = await page.goto(B + "/nope/x"); await page.waitForSelector("h1"); ok(r.status() === 404 && /not found/i.test(await page.textContent("h1")), "404 page"); }
   // ---- code browser
@@ -82,6 +81,10 @@ let fails = 0; const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); 
     const man = await page.evaluate(async () => { const l = document.querySelector('link[rel=manifest]'); const j = await (await fetch(l.href)).json(); return { start: j.start_url, scope: j.scope, href: l.href }; }); console.log("INFO manifest " + JSON.stringify(man));
     await page.screenshot({ path: "/tmp/site-app.png" });
     ok(!logs.filter((l) => !/favicon|allow-scripts and allow-same-origin/.test(l)).length, "app: console clean " + logs.slice(0, 5).join(" | ")); }
+  // ---- AI reports from the app
+  { const rq = (await browser.newContext()).request; const form = { "form-name": "ai-report", reason: "harmful", note: "e2e", reply: "x", model: "m", app: "test" };
+    ok((await rq.post(B + "/report", { form })).status() === 200, "report: accepted"); ok((await rq.post(B + "/report", { form: { a: "b" } })).status() === 400, "report: anything else is refused"); }
+  for (const p of ["/features", "/guide", "/docs", "/updates", "/blog", "/about", "/privacy"]) { const st = (await (await browser.newContext()).request.get(B + p)).status(); ok(st === 200, `${p} answers 200 (${st})`); }
   // ---- git proxy end to end
   { const { page } = await mk(); await page.goto(B + "/privacy");
     const r = await page.evaluate(async () => { const a = await fetch("/proxy/github.com/octocat/Hello-World.git/info/refs?service=git-upload-pack"); const b = await fetch("/proxy/example.com/x/info/refs"); const c = await fetch("/proxy/github.com/octocat/Hello-World/issues"); return [a.status, a.headers.get("content-type"), b.status, c.status]; });

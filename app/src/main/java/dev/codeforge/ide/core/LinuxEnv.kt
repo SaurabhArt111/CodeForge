@@ -20,6 +20,18 @@ object LinuxEnv {
         Distro("ubuntu", "Ubuntu 24.04 LTS", "apt", "~30 MB", "ubuntu", "24.04")
     )
 
+    /**
+     * Systems this build offers. The Google Play build contains the Alpine base system itself (assets/rootfs) and does not
+     * download operating-system images; Debian and Ubuntu are part of the website / GitHub build.
+     */
+    fun available(): List<Distro> = if (dev.codeforge.ide.BuildConfig.REMOTE_LINUX) DISTROS else DISTROS.filter { it.image == null || installed(it.id) }
+
+    /** Asset path of the packaged Alpine base system for this CPU, or null when this build downloads it. */
+    private fun bundledRootfs(arch: String): String? {
+        val p = "rootfs/$arch.rootfs"
+        return try { Paths.app.assets.open(p).close(); p } catch (_: java.io.IOException) { null }
+    }
+
     fun distro(id: String): Distro = DISTROS.firstOrNull { it.id == id } ?: throw IllegalArgumentException("Unknown Linux system: $id")
 
     /** Alpine keeps its old location so existing installs keep working. */
@@ -182,7 +194,10 @@ object LinuxEnv {
      */
     fun install(job: String? = null, id: String = active, progress: (String, Long, Long, String) -> Unit) {
         val d = distro(id)
-        if (d.image != null) { installImage(d, job, progress); return }
+        if (d.image != null) {
+            if (!dev.codeforge.ide.BuildConfig.REMOTE_LINUX) throw IllegalStateException("${d.name} is not part of the Google Play version")
+            installImage(d, job, progress); return
+        }
         installAlpine(job, progress)
         select("alpine")
     }
@@ -225,7 +240,16 @@ object LinuxEnv {
         var lastError: Exception? = null
         val tmp = File(Paths.files, "rootfs-download.tar.gz")
         var ok = false
-        for (mirror in mirrors) {
+        val packaged = bundledRootfs(arch)
+        if (packaged != null) {
+            progress("extract", 0, 0, "Unpacking Alpine Linux…")
+            try { Paths.app.assets.open(packaged).use { ins -> FileOutputStream(tmp).use { ins.copyTo(it, 1 shl 16) } } }
+            catch (e: java.io.IOException) { tmp.delete(); throw e }
+            ok = true
+        } else if (!dev.codeforge.ide.BuildConfig.REMOTE_LINUX) {
+            throw IllegalStateException("This build has no Linux system for $arch")
+        }
+        for (mirror in if (ok) emptyList() else mirrors) {
             try {
                 val base = "$mirror/latest-stable/releases/$arch"
                 progress("download", 0, 0, "Looking up latest Alpine release…")

@@ -33,7 +33,7 @@ const KEYS = [
   ["Command palette", "Ctrl+Shift+P"], ["Quick open file", "Ctrl+P"], ["Go to line", "Ctrl+G"],
   ["Search in files", "Ctrl+Shift+F"], ["Toggle line comment", "Ctrl+/"], ["Toggle side bar", "Ctrl+B"],
   ["Split editor", "Ctrl+\\"], ["New file", "Ctrl+Alt+N"], ["Save", "Ctrl+S"],
-  ["Toggle terminal", "Ctrl+`"], ["Terminal mode ⇄ full IDE", "Ctrl+Alt+T"], ["Run active file", "F5"],
+  ["Toggle terminal", "Ctrl+`"], ["Agents window", "Ctrl+Alt+A"], ["Terminal mode ⇄ full IDE", "Ctrl+Alt+T"], ["Run active file", "F5"],
 ];
 
 export default function DocsBody({ idp = "", heading = "h2" }) {
@@ -51,13 +51,13 @@ export default function DocsBody({ idp = "", heading = "h2" }) {
     <H id={id("files")}>Where your files live</H>
     <div className="tablewrap"><table><thead><tr><th>Place</th><th>What is there</th></tr></thead><tbody>
       <tr><td>App storage (default)</td><td>New projects. npm needs symbolic links, which only work here. Other apps cannot see it; the Storage Manager and <strong>Export</strong> can copy projects out.</td></tr>
-      <tr><td><code>CodeForge</code> folder on the device</td><td>Projects other apps can see, with “All files access”. Good for files you share; slower for <code>node_modules</code>.</td></tr>
+      <tr><td><code>CodeForge</code> folder on the device</td><td>Projects other apps can see, with “All files access” (APK version only). Good for files you share; slower for <code>node_modules</code>.</td></tr>
       <tr><td><code>~</code> in the Linux terminal</td><td>The same workspace as the editor, shared by Alpine, Debian and Ubuntu. Removing a Linux system never touches it.</td></tr>
       <tr><td>Web editor</td><td>Your browser's storage (IndexedDB) on that device. Download a ZIP or push to Git to keep a copy elsewhere.</td></tr>
     </tbody></table></div>
 
     <H id={id("terminal")}>Linux terminal</H>
-    <p>Open the terminal and choose <strong>Linux</strong>. The first start downloads Alpine Linux; pick Debian or Ubuntu under Terminal → Linux System. For a full-screen terminal only, use <strong>Terminal mode</strong>. Install software with <code>pkg</code> on any of them:</p>
+    <p>Open the terminal and choose <strong>Linux</strong>. The first start sets up Alpine Linux; pick Debian or Ubuntu under Terminal → Linux System. For a full-screen terminal only, use <strong>Terminal mode</strong>. Install software with <code>pkg</code> on any of them:</p>
     <pre><code>{"pkg install nodejs npm python3 git   # apk / apt also work\nnpm create vite@latest my-app\ncd my-app && npm install && npm run dev"}</code></pre>
     <p>Drag with one finger to scroll, pinch to change the text size, long-press for copy and paste.</p>
 

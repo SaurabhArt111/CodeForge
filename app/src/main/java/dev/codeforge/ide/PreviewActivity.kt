@@ -29,7 +29,9 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
+import android.os.Build
 import dev.codeforge.ide.core.CrashRecorder
+import dev.codeforge.ide.core.SystemUi
 
 /**
  * Isolated preview window. Runs in its own process (":preview"), so a page that exhausts memory, hangs the GPU or
@@ -49,6 +51,8 @@ class PreviewActivity : Activity() {
     private lateinit var backBtn: TextView
     private lateinit var fwdBtn: TextView
     private var currentUrl = ""
+    /** Back walks through the page history first; at its start the system closes the window (with its own animation). */
+    private val back = SystemUi.BackHandler(this) { web?.takeIf { it.canGoBack() }?.goBack() ?: finish() }
     private var errors = 0
     private val lines = ArrayDeque<String>()
     private var fileChooser: ValueCallback<Array<Uri>>? = null
@@ -58,8 +62,8 @@ class PreviewActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         CrashRecorder.crumb("preview window created")
-        window.statusBarColor = BG
-        window.navigationBarColor = BG
+        @Suppress("DEPRECATION")
+        if (Build.VERSION.SDK_INT < 35) { window.statusBarColor = BG; window.navigationBarColor = BG }
         buildUi()
         handle(intent)
     }
@@ -155,6 +159,7 @@ class PreviewActivity : Activity() {
             addView(btn("Reload page", "Reload") { crashBanner.visibility = View.GONE; ensureWeb().loadUrl(currentUrl) }.apply { setBackgroundColor(ACCENT); setPadding(dp(18), 0, dp(18), 0) })
         }
         setContentView(root)
+        SystemUi.edgeToEdge(this, root)
         holder.addView(crashBanner, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
 
@@ -194,7 +199,7 @@ class PreviewActivity : Activity() {
             allowFileAccess = false
             allowContentAccess = false
             mediaPlaybackRequiresUserGesture = false
-            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+            mixedContentMode = if (BuildConfig.ALLOW_CLEARTEXT) WebSettings.MIXED_CONTENT_ALWAYS_ALLOW else WebSettings.MIXED_CONTENT_NEVER_ALLOW
             cacheMode = WebSettings.LOAD_NO_CACHE
             setSupportZoom(true); builtInZoomControls = true; displayZoomControls = false
             useWideViewPort = true; loadWithOverviewMode = true
@@ -213,6 +218,7 @@ class PreviewActivity : Activity() {
                 errors = 0; updateConsoleBtn()
                 CrashRecorder.crumb("preview load ${url?.take(120)}")
             }
+            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) { back.enabled = view.canGoBack() }
             override fun onPageFinished(view: WebView, url: String?) {
                 progress.visibility = View.INVISIBLE
                 urlView.text = url ?: ""

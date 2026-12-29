@@ -34,13 +34,15 @@ run(process.execPath, [path.join(here, "gen-code.mjs"), repo, out]);
 fs.mkdirSync(path.join(out, "downloads"), { recursive: true });
 let apk = process.env.APK;
 if (!apk) {
-  const dirs = [path.join(site, "downloads"), path.join(repo, "app/build/outputs/apk/release"), path.join(repo, "app/build/outputs/apk/debug")];
-  for (const d of dirs) { if (!fs.existsSync(d)) continue; const f = fs.readdirSync(d).find((n) => n.endsWith(".apk")); if (f) { apk = path.join(d, f); break; } }
+  const dirs = [path.join(site, "downloads"), path.join(repo, "app/build/outputs/apk/full/release"), path.join(repo, "app/build/outputs/apk/full/debug")];
+  const num = (n) => (n.match(/(\d+)\.(\d+)\.(\d+)/) || []).slice(1).reduce((a, x) => a * 1000 + +x, 0);   // newest version first
+  for (const d of dirs) { if (!fs.existsSync(d)) continue; const f = fs.readdirSync(d).filter((n) => n.endsWith(".apk")).sort((a, b) => num(b) - num(a))[0]; if (f) { apk = path.join(d, f); break; } }
 }
 if (apk && fs.existsSync(apk)) {
   const dest = path.join(out, "downloads", "CodeForge.apk"); fs.copyFileSync(apk, dest);
   const buf = fs.readFileSync(dest);
-  fs.writeFileSync(path.join(out, "downloads", "apk.json"), JSON.stringify({ file: "CodeForge.apk", size: buf.length, sha256: crypto.createHash("sha256").update(buf).digest("hex") }));
+  const version = path.basename(apk).match(/(\d+\.\d+\.\d+)/)?.[1];   // "CodeForge-v9.0.0.apk" → the page shows this version, not the one of the site
+  fs.writeFileSync(path.join(out, "downloads", "apk.json"), JSON.stringify({ file: "CodeForge.apk", version, size: buf.length, sha256: crypto.createHash("sha256").update(buf).digest("hex") }));
   console.log(`APK included: ${(buf.length / 1048576).toFixed(1)} MB`);
 } else {
   fs.writeFileSync(path.join(out, "downloads", "apk.json"), "{}");

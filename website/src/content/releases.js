@@ -1,5 +1,17 @@
 // Release notes, newest first. Dates are when the build was prepared.
 export const RELEASES = [
+  { v: "9.0.0", date: "December 2026", title: "Agents window, help that explains itself, ready for Google Play",
+    items: [
+      ["new", "Agents window: hand whole tasks to AI agents. Every session has its own project, permissions, terminals and list of changed files, and several can work at the same time. Agents that need an answer are at the top; you approve inside the session and undo any file with one tap. Open it from the bottom bar, the title bar or with Ctrl+Alt+A."],
+      ["new", "Plan mode: the agent reads your project and proposes steps without changing anything. “Start building” carries the plan out."],
+      ["new", "Help for beginners: a one-minute tour, tips that appear once when they are useful, “What is this?” to explain any button, and a list of first steps on a new start page."],
+      ["new", "Report this reply: flag a harmful AI answer without leaving the app."],
+      ["new", "Save back: copy your changes into the folder a project was imported from."],
+      ["fix", "Claude models work again: CodeForge no longer sends the temperature setting that current models refuse, and passes their reasoning back during tool use. Gemini 3 models can use tools too."],
+      ["fix", "Android 16: the keyboard no longer covers the editor, the bars are drawn correctly, and the Back button closes what is open instead of leaving the app."],
+      ["improve", "The notification permission is asked for when a terminal or task first needs it, not at the first start. Stop ends an AI request at once."],
+      ["improve", "Google Play version: HTTPS only, no “All files access”, and Alpine Linux is part of the app instead of a download."],
+    ] },
   { v: "8.6.0", date: "November 2026", title: "Terminal mode, Debian & Ubuntu, light and dark",
     items: [
       ["new", "Terminal mode: use CodeForge as a full-screen, Termux-style terminal. Session tabs, a session drawer (rename, close, new Linux or Android shell sessions), the extra-keys row always on screen, and an IDE button to go back. Sessions keep running in both modes, and CodeForge opens in the mode you used last. Menu → Terminal, View → Terminal Mode or Ctrl+Alt+T."],

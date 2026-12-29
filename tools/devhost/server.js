@@ -256,7 +256,7 @@ function envStat() {
 }
 
 const methods = {
-  "sys.info": async () => ({ version: "8.0.0-devhost", pkg: "dev.codeforge.ide", sdk: 34, abi: "x86_64", device: "DevHost", githubClientId: process.env.CF_GITHUB_CLIENT_ID || "dev-client-id", allFiles: true, paths: P, linux: { installed: false, version: null, arch: "x86_64", setupDone: false, supported: true }, devhost: true }),
+  "sys.info": async () => ({ version: "8.0.0-devhost", pkg: "dev.codeforge.ide", sdk: 34, abi: "x86_64", device: "DevHost", githubClientId: process.env.CF_GITHUB_CLIENT_ID || "dev-client-id", allFiles: true, channel: process.env.CF_CHANNEL || "full", site: process.env.CF_SITE || "", features: process.env.CF_CHANNEL === "play" ? { allFiles: false, remoteLinux: false, lanHttp: false, syncBack: true } : { allFiles: true, remoteLinux: true, lanHttp: true, syncBack: true }, paths: P, linux: { installed: false, version: null, arch: "x86_64", setupDone: false, supported: true }, devhost: true }),
   "sys.hasAllFiles": async () => true, "sys.requestAllFiles": async () => true,
   "sys.openUrl": async (u) => { emit("devhost.openUrl", { url: u }); return true; },
   // ---- crash recorder emulation (in memory; the Android app keeps these as files)
@@ -424,6 +424,14 @@ const methods = {
   "jobs.sweep": async () => true, "jobs.cancel": async (id) => { jobCancelled.add(id); streams.get(id)?.abort(); return true; },
   "sys.restart": async () => { emit("devhost.restart", {}); return true; }, "sys.openDownloads": async () => true,
   "sys.notifyStatus": async () => true, "sys.requestNotify": async () => true, "sys.openAppSettings": async () => true,
+  "sys.askNotifyOnce": async () => true, "sys.setBack": async () => true,
+  // copies files changed after `since` back into the folder they were imported from (Android: Saf.syncTree)
+  "sys.syncTree": async (src, uri, exclude, since) => {
+    const dest = uri.replace(/^file:\/\//, ""); let count = 0;
+    if (!fs.existsSync(dest)) throw new Error("The folder is not available");
+    const walk = async (a, b) => { for (const e of await fsp.readdir(a, { withFileTypes: true })) { if (e.isSymbolicLink() || exclude.includes(e.name)) continue; const x = path.join(a, e.name), y = path.join(b, e.name); if (e.isDirectory()) await walk(x, y); else if ((await fsp.stat(x)).mtimeMs > since) { await fsp.mkdir(b, { recursive: true }); await fsp.copyFile(x, y); count++; } } };
+    await walk(src, dest); return { count };
+  },
   "export.toDownloads": async (o) => {
     const dl = path.join(ROOT, "Download"); await fsp.mkdir(dl, { recursive: true });
     let name = path.basename(o.name || o.src), dest = path.join(dl, name), i = 1; const ext = path.extname(name), base = path.basename(name, ext);

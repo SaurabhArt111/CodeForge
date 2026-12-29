@@ -15,7 +15,7 @@ import java.util.concurrent.ConcurrentHashMap
  * Header values may contain {{secret:NAME}} / {{basic:USER:NAME}} placeholders resolved from [SecretStore].
  */
 object Net {
-    const val UA = "CodeForge/8.0 (Android; +https://github.com/codeforge)"
+    const val UA = "CodeForge/${dev.codeforge.ide.BuildConfig.VERSION_NAME} (Android; +https://github.com/SaurabhArt111/CodeForge)"
 
     class Response(val status: Int, val statusText: String, val headers: Map<String, String>, val url: String, val stream: InputStream?)
 

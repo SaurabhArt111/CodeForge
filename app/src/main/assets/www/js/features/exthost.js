@@ -81,7 +81,7 @@ async function ensureRunning(hh) {
     } catch (e) {
       hh.status = "error"; hh.error = e.message || String(e); logOut(ext, "Activation failed: " + hh.error); compat.note(ext.id, "error", "Activation failed: " + hh.error);
       // say it once, and not at all when the extension's own view is on screen explaining the same thing
-      if (!hh.toasted && !document.querySelector(".ext-view.active")) { hh.toasted = true; A.toast(`${ext.name} could not start here , see Output › ${outName(ext)}`, { kind: "error" }); }
+      if (!hh.toasted && !document.querySelector(".ext-view.active")) { hh.toasted = true; A.toast(`${ext.name} could not start here. See Output › ${outName(ext)}`, { kind: "error" }); }
       hh.toasted = true; stop(hh, "error"); return null; }
   })();
   return hh.starting;

@@ -16,6 +16,7 @@ export const DEFAULTS = {
   "run.exposeHost": false,
   "ui.keyboard": "ask",
   "ui.kbdFab": true,
+  "ui.tips": true,                        // one-time tips and the offer to take the tour
   "ui.fontScale": 100,
   "ui.openUrlWith": "browser",
   "ui.language": "auto",
@@ -69,7 +70,7 @@ export const DEFAULTS = {
   "git.autoFetch": false,
   "ai.provider": "anthropic",
   "ai.model": "",
-  "ai.temperature": 0.2,
+  "ai.temperature": "",                   // empty = the provider's own default (current Claude models accept no other value)
   "ai.agentConfirm": true,
   "ai.terminalAccess": "ask",
   "ai.maxTerminals": 6,
@@ -114,6 +115,7 @@ class Settings extends Emitter {
       for (const k in this.deviceDefaults) if (this.values[k] === 14) this.values[k] = this.deviceDefaults[k];
       this.state.fontDefaultsSeeded = 1; this.saveState(); this._saveSettings();
     }
+    if (!this.state.tempSeeded) { if (this.values["ai.temperature"] === 0.2) this.values["ai.temperature"] = ""; this.state.tempSeeded = 1; this.saveState(); this._saveSettings(); }   // 0.2 was the old default, not a choice
     this.ready = true;
     document.addEventListener("visibilitychange", () => { if (document.hidden) this.flush(); });
     window.addEventListener("pagehide", () => this.flush());

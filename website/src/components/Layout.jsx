@@ -1,67 +1,47 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { config, url } from "../lib/site.js";
-import { ThemeButton, ThemePicker } from "./Theme.jsx";
-import { Wall } from "./Fx.jsx";
+import { ThemePicker } from "./Theme.jsx";
 
-const WALL_WORDS = ["Editor", "Terminal", "Git", "Preview", "AI agent", "Debian", "Ubuntu", "Alpine", "Node.js", "Python", "Extensions", "Themes", "Snippets", "Storage", "Offline", "Android", "Browser"];
-
-const Arrow = () => (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg>);
+export const Arrow = () => (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg>);
 export const DownloadIcon = () => (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 5-5m-5 5-5-5M4 20h16" /></svg>);
-export { Arrow };
+
+/** The one main button of the site: Google Play once the listing is live, the download page until then. */
+export function GetButton({ small = false }) {
+  const c = config(); const cls = "btn primary" + (small ? " small" : "");
+  return c.playStoreUrl ? <a className={cls} href={c.playStoreUrl}>{small ? "Google Play" : "Get it on Google Play"}</a> : <Link className={cls} to="/download">{small ? "Get the app" : "Get the Android app"}</Link>;
+}
 
 export default function Layout() {
   const c = config(); const { pathname, hash } = useLocation();
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [menu, setMenu] = useState(false);
   useEffect(() => {   // scroll to #sections and reset on page change
     if (hash && !hash.includes(":")) { const t = document.getElementById(hash.slice(1)); if (t) { t.scrollIntoView(); return; } }
     if (!pathname.startsWith("/code")) window.scrollTo(0, 0);
   }, [pathname, hash]);
-  // the top bar is see-through at the very top of the page (the page's background runs behind it) and frosted once you scroll
-  const [atTop, setAtTop] = useState(true);
-  useEffect(() => {
-    const on = () => setAtTop(window.scrollY < 8);
-    on(); window.addEventListener("scroll", on, { passive: true });
-    return () => window.removeEventListener("scroll", on);
-  }, [pathname]);
-  useEffect(() => setMenuOpen(false), [pathname, hash]);
+  useEffect(() => setMenu(false), [pathname, hash]);
   return (<>
     <a className="skip" href="#main">Skip to content</a>
-    <header className={"top" + (atTop ? " at-top" : "")}><div className="wrap">
-      <Link className="brand" to="/"><img src={url("assets/logo.svg")} alt="" width="26" height="26" />CodeForge</Link>
-      <button className="nav-toggle" type="button" aria-label={menuOpen ? "Close navigation" : "Open navigation"} aria-expanded={menuOpen} aria-controls="site-navigation" onClick={() => setMenuOpen((v) => !v)}><span></span><span></span><span></span></button>
-      <nav id="site-navigation" className={menuOpen ? "nav-open" : ""} aria-label="Main">
-        <NavLink className="mid" to="/features">Features</NavLink>
-        <NavLink className="mid" to="/guide">Guide</NavLink>
-        <NavLink to="/docs">Docs</NavLink>
-        <NavLink to="/updates">Release notes</NavLink>
-        <NavLink to="/blog">Blog</NavLink>
-        <NavLink className="keep" to="/download">Download</NavLink>
-        <ThemeButton />
-        <a className="cta" href={url("app/")}>Open web editor</a>
-      </nav></div></header>
+    <header className="top"><div className="wrap">
+      <Link className="brand" to="/"><img src={url("assets/logo.svg")} alt="" width="28" height="28" />CodeForge</Link>
+      <nav id="site-navigation" className={menu ? "open" : ""} aria-label="Main">
+        <NavLink to="/features">Features</NavLink><NavLink to="/guide">Guide</NavLink><NavLink to="/docs">Docs</NavLink><NavLink to="/updates">What’s new</NavLink>
+        <a href={url("app/")}>Web editor</a>
+      </nav>
+      <GetButton small />
+      <button className="nav-toggle" type="button" aria-label={menu ? "Close menu" : "Open menu"} aria-expanded={menu} aria-controls="site-navigation" onClick={() => setMenu((v) => !v)}><i /><i /></button>
+    </div></header>
     <main id="main"><Outlet /></main>
-    <footer className="foot">
-      <div className="wrap foot-top">
-        <div className="foot-brand">
-          <Link className="brand" to="/"><img src={url("assets/logo.svg")} alt="" width="26" height="26" />CodeForge</Link>
-          <p>A code editor with a real terminal, Git, live preview and AI, for your phone and your browser.</p>
-          <div className="actions"><a className="btn primary small" href={url("app/")}>Open web editor</a><Link className="btn small" to="/download"><DownloadIcon /> Android app</Link></div>
-        </div>
+    <footer className="foot"><div className="wrap">
+      <div className="foot-top">
+        <div className="foot-brand"><Link className="brand" to="/"><img src={url("assets/logo.svg")} alt="" width="28" height="28" />CodeForge</Link><p>A code editor with a Linux terminal and AI agents, for your phone and your browser.</p></div>
         <nav className="foot-cols" aria-label="Footer">
-          <div><h3>Product</h3><a href={url("app/")}>Web editor</a><Link to="/download">Android app</Link><Link to="/features">Features</Link><Link to="/updates">Release notes</Link></div>
-          <div><h3>Learn</h3><Link to="/guide">Guide</Link><Link to="/guide#terminal">Terminal mode</Link><Link to="/docs">Docs</Link><Link to="/blog">Blog</Link></div>
-          <div><h3>Project</h3><Link to="/code">Source code</Link>{c.githubUrl ? <a href={c.githubUrl}>GitHub</a> : null}<Link to="/about">About</Link><Link to="/privacy">Privacy</Link></div>
+          <div><h3>Product</h3><Link to="/download">Android app</Link><a href={url("app/")}>Web editor</a><Link to="/features">Features</Link><Link to="/updates">What’s new</Link></div>
+          <div><h3>Learn</h3><Link to="/guide">Guide</Link><Link to="/docs">Docs</Link><Link to="/blog">Blog</Link></div>
+          <div><h3>Project</h3>{c.githubUrl ? <a href={c.githubUrl}>GitHub</a> : null}<Link to="/code">Source code</Link><Link to="/about">About</Link><Link to="/privacy">Privacy policy</Link></div>
         </nav>
       </div>
-      <div className="foot-wall">
-        <Wall words={WALL_WORDS} />
-        <p className="foot-word" aria-hidden="true">CodeForge</p>
-      </div>
-      <div className="wrap foot-bottom">
-        <span>CodeForge {c.version} · MIT licensed · Runs on Android and in your browser</span>
-        <ThemePicker />
-      </div>
-    </footer>
+      <div className="foot-end"><span>CodeForge {c.version}. Open source under the MIT license.</span><ThemePicker /></div>
+    </div></footer>
   </>);
 }

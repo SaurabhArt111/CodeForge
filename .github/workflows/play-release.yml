@@ -1,0 +1,46 @@
+# Builds the signed bundle for Google Play. Start it by hand: Actions → Google Play release → Run workflow.
+# Repository secrets (Settings → Secrets and variables → Actions), see PLAY_STORE.md:
+#   UPLOAD_KEY_BASE64   the file codeforge-keys/upload-key.jks as base64
+#   UPLOAD_KEY_PASSWORD storePassword from codeforge-keys/keystore.properties
+# Repository variable:
+#   CODEFORGE_SITE_URL  address of your website, https://… without a slash at the end
+name: Google Play release
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      CODEFORGE_SITE_URL: ${{ vars.CODEFORGE_SITE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - name: Check the project against Google's rules
+        run: node tools/release/check-play.mjs --ci
+      - name: Install the Android SDK parts
+        run: |
+          rm -f local.properties
+          SM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SM" --licenses > /dev/null || true
+          "$SM" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" "cmake;3.22.1" > /dev/null
+      - name: Build the signed bundle
+        env:
+          UPLOAD_KEY_BASE64: ${{ secrets.UPLOAD_KEY_BASE64 }}
+          CF_KEYSTORE_PASSWORD: ${{ secrets.UPLOAD_KEY_PASSWORD }}
+          CF_KEY_PASSWORD: ${{ secrets.UPLOAD_KEY_PASSWORD }}
+          CF_KEY_ALIAS: upload
+        run: |
+          [ -n "$UPLOAD_KEY_BASE64" ] || { echo "::error::The secret UPLOAD_KEY_BASE64 is missing. See PLAY_STORE.md."; exit 1; }
+          export CF_KEYSTORE_FILE="$RUNNER_TEMP/upload-key.jks"
+          printf '%s' "$UPLOAD_KEY_BASE64" | base64 -d > "$CF_KEYSTORE_FILE"
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:releasePlay
+          rm -f "$CF_KEYSTORE_FILE"
+          jarsigner -verify release/*.aab | grep -q "jar verified" && echo "The bundle is signed."
+      - uses: actions/upload-artifact@v4
+        with: { name: google-play-bundle, path: release/*.aab, if-no-files-found: error }

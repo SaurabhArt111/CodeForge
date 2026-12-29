@@ -316,7 +316,7 @@ async function marketDetails(x) {
   const cats = (d.categories || []).join(", ");
   const rd = d.files?.readme ? await readmeFrame(d.files.readme) : frame(`<h2>${esc(d.displayName || d.name)}</h2><p>${esc(d.description || "")}</p><p class="muted">No README published for this extension.</p>`, "30vh");
   hold.replaceChildren(h("p.modal-detail", `${d.namespace}.${d.name}${cats ? " · " + cats : ""}${d.license ? " · " + d.license : ""}`), h("p.modal-text", d.description || ""), (d.repository ? h("p", h("a.link", { onclick: () => A.N.sys.openUrl(d.repository) }, d.repository)) : null),
-    h("div.ext-compat", h("div", icon("info"), " Themes, icon themes, snippets, language configuration, settings and commands are applied. Extension code runs in CodeForge's lite, sandboxed extension host (a subset of the VS Code API, no Node.js) , extensions that depend on Node, webviews or language servers won't work fully.")), rd);
+    h("div.ext-compat", h("div", icon("info"), " Themes, icon themes, snippets, language configuration, settings and commands are applied. Extension code runs in CodeForge's lite, sandboxed extension host (a subset of the VS Code API, no Node.js). Extensions that depend on Node, webviews or language servers won't work fully.")), rd);
   const r = await p;
   if (r === "install") installRemote(d);
 }

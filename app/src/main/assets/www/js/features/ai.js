@@ -1,35 +1,22 @@
-// AI assistant: multi-provider chat with streaming, workspace context (@files, selection), code-apply actions and an agent mode with
-// tools (read/list/search/write/edit/run).  API keys live in the native keystore (AES-GCM) and are injected into requests natively.
+// The AI side bar: chat with streaming, workspace context (@files, selection), code-apply actions and an agent mode with tools.
+// Requests, tools and the agent loop live in agentcore.js (shared with the Agents window). API keys live in the native keystore
+// (AES-GCM) and are injected into requests natively.
 import * as lazy from "../core/lazy.js";
 import * as aiedit from "./aiedit.js";
 import * as aterm from "./agentterm.js";
-import { h, icon, P, uid, debounce, esc, shellQuote, fmtBytes, textDec } from "../core/util.js";
-let A, view, msgsEl, inputEl, sendBtn, ctxEl, headEl, session = null, streaming = null;
-const chat = { id: uid(), title: "New chat", messages: [], created: Date.now() };
+import * as core from "./agentcore.js";
+import { reportReply } from "./report.js";
+import { h, icon, P, uid, debounce, esc } from "../core/util.js";
+let A, view, msgsEl, inputEl, sendBtn, ctxEl, headEl;
+const chat = core.newConversation();   // the conversation shown in the side bar
 const ctx = { activeFile: true, selection: true, files: [] };
-let mode = "chat";
-let sessionAllow = false;   // "Allow all for this chat" in the agent approval dialog
-let rules = { root: null, text: "", at: 0 };   // AGENTS.md / CLAUDE.md of the open project
 
-// ---------------------------------------------------------------- providers
-export const PROVIDERS = {
-  anthropic: { label: "Anthropic (Claude)", kind: "anthropic", base: "https://api.anthropic.com", key: "ai.anthropic", models: ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"], help: "https://console.anthropic.com/settings/keys" },
-  openai: { label: "OpenAI (ChatGPT / Codex models)", kind: "openai", base: "https://api.openai.com/v1", key: "ai.openai", models: ["gpt-4.1", "gpt-4o", "o4-mini"], help: "https://platform.openai.com/api-keys" },
-  github: { label: "GitHub Models (Copilot ecosystem)", kind: "openai", base: "https://models.github.ai/inference", key: "ai.github", fallbackKey: "github.token", models: ["openai/gpt-4.1", "openai/gpt-4o", "meta/llama-3.3-70b-instruct"], catalog: "https://models.github.ai/catalog/models", help: "https://github.com/settings/personal-access-tokens (needs Models permission)" },
-  gemini: { label: "Google Gemini", kind: "openai", base: "https://generativelanguage.googleapis.com/v1beta/openai", key: "ai.gemini", models: ["gemini-2.5-pro", "gemini-2.5-flash"], help: "https://aistudio.google.com/apikey" },
-  openrouter: { label: "OpenRouter (any model)", kind: "openai", base: "https://openrouter.ai/api/v1", key: "ai.openrouter", models: ["anthropic/claude-sonnet-4.5", "openai/gpt-4.1", "google/gemini-2.5-pro"], help: "https://openrouter.ai/keys" },
-  groq: { label: "Groq", kind: "openai", base: "https://api.groq.com/openai/v1", key: "ai.groq", models: ["llama-3.3-70b-versatile"] },
-  mistral: { label: "Mistral", kind: "openai", base: "https://api.mistral.ai/v1", key: "ai.mistral", models: ["codestral-latest", "mistral-large-latest"] },
-  deepseek: { label: "DeepSeek", kind: "openai", base: "https://api.deepseek.com/v1", key: "ai.deepseek", models: ["deepseek-chat", "deepseek-reasoner"] },
-  xai: { label: "xAI (Grok)", kind: "openai", base: "https://api.x.ai/v1", key: "ai.xai", models: ["grok-4"] },
-  ollama: { label: "Ollama (local)", kind: "openai", baseSetting: "ai.endpoint.ollama", suffix: "/v1", key: null, models: ["qwen2.5-coder", "llama3.2"], help: "http://127.0.0.1:11434" },
-  custom: { label: "Custom OpenAI-compatible", kind: "openai", baseSetting: "ai.endpoint.custom", key: "ai.custom", models: [] },
-};
-const baseOf = (p) => (p.baseSetting ? A.settings.get(p.baseSetting).replace(/\/$/, "") + (p.suffix || "") : p.base);
-const curProvider = () => PROVIDERS[A.settings.get("ai.provider")] || PROVIDERS.anthropic;
-const curModel = () => A.settings.get("ai.model") || (A.settings.state.aiModels || {})[A.settings.get("ai.provider")] || curProvider().models[0] || "";
+// ---------------------------------------------------------------- providers (defined in agentcore.js)
+export const PROVIDERS = core.PROVIDERS;
+const { keyFor, fetchModels } = core;
+const curProvider = () => core.providerOf(null), curModel = () => core.modelOf(null);
 
-const CLIS = [
+export const CLIS = [
   { id: "claude", name: "Claude Code", pkg: "@anthropic-ai/claude-code", bin: "claude", note: "Anthropic's agentic coding CLI (sign in with your Claude account or API key)" },
   { id: "codex", name: "OpenAI Codex CLI", pkg: "@openai/codex", bin: "codex", note: "OpenAI's coding agent (ChatGPT sign-in or API key)" },
   { id: "copilot", name: "GitHub Copilot CLI", pkg: "@github/copilot", bin: "copilot", note: "Requires a GitHub Copilot subscription" },
@@ -41,14 +28,16 @@ const CLIS = [
 
 export async function init(api) {
   await lazy.marked(); A = api; A.registerView("ai", build);
-  aterm.init(A, { approve, cancelled: () => !!streaming?.cancelled });
+  core.init(A);
+  Object.assign(chat.ui, { bubble: (m) => { const el = addBubble(m); if (el && !m.error) el.classList.add("streaming"); }, text: onText, tool: (m, tc) => m.el?.append(toolCard(tc)), toolDone, note, busy: setBusy, approve, drop: (m) => m.el?.remove() });
+  aterm.init(A, { approve, cancelled: () => !!chat.stream?.cancelled });
   aiedit.start(() => !!A.term?.list?.().some((t) => t.alive && t.mode === "linux"));   // live-sync files that a terminal tool (Claude Code, Codex …) rewrites
   A.bus.on("ai:selection", (kind) => selectionAction(kind));
   A.bus.on("ai:terminal", (text) => askAboutTerminal(text));
   A.cmd.register({ id: "ai.new", title: "AI: New Chat", run: () => { A.showView("ai"); newChat(); } }); A.cmd.register({ id: "ai.focus", title: "AI: Focus Chat Input", run: () => { A.showView("ai"); inputEl?.focus(); } });
   A.cmd.register({ id: "ai.key", title: "AI: Set API Key…", run: () => setKey() }); A.cmd.register({ id: "ai.provider", title: "AI: Select Provider / Model…", run: pickProvider });
   A.cmd.register({ id: "ai.cli", title: "AI: Open Coding CLI (Claude Code, Codex, Copilot…)", run: cliMenu });
-  A.cmd.register({ id: "ai.agent", title: "AI: Toggle Agent Mode", run: () => setMode(mode === "agent" ? "chat" : "agent") });
+  A.cmd.register({ id: "ai.agent", title: "AI: Toggle Agent Mode", run: () => setMode(chat.mode === "agent" ? "chat" : "agent") });
   A.cmd.register({ id: "ai.export", title: "AI: Copy Chat as Markdown", run: exportChat });
   A.cmd.register({ id: "ai.clearHistory", title: "AI: Delete All Saved Chats", run: clearHistory });
   A.cmd.register({ id: "ai.fixProblems", title: "AI: Fix Problems in This File (Agent)", run: () => { A.showView("ai"); setMode("agent"); send("Check the problems (get_problems) reported for the open file and fix them. Re-check when done."); } });
@@ -79,7 +68,7 @@ function build(el) {
   msgsEl = h("div.ai-msgs.selectable");
   ctxEl = h("div.ai-ctx");
   inputEl = h("textarea", { rows: 2, placeholder: "Ask anything…  (@ to add files, / for commands)", spellcheck: true, onkeydown: onKey, oninput: onInput });
-  sendBtn = h("button.btn.primary.ai-send", { title: "Send", onclick: () => (streaming ? stop() : send()) }, icon("send"));
+  sendBtn = h("button.btn.primary.ai-send", { title: "Send", onclick: () => (chat.stream ? stop() : send()) }, icon("send"));
   el.append(h("div.view-head", h("span.title", "AI Assistant"), h("button.icon-btn", { title: "New chat", onclick: newChat }, icon("add")), h("button.icon-btn", { title: "History", onclick: history }, icon("history")), h("button.icon-btn", { title: "Coding CLIs", onclick: cliMenu }, icon("terminal")), h("button.icon-btn", { title: "AI settings (provider, API key, model, CLIs)", onclick: openSettings }, icon("settings-gear"))),
     (tabsEl = h("div.ai-tabs", { role: "tablist" })),
     (chatEl = h("div.ai-chat", headEl, msgsEl, h("div.ai-compose", ctxEl, h("div.ai-inputrow", inputEl, sendBtn)))),
@@ -95,10 +84,10 @@ function renderHead() {
     h("button.chip.ai-pill", { onclick: pickProvider, title: "Change provider / model" }, icon("sparkle"), ` ${p.label.split(" (")[0]} · ${curModel() || "model?"}`),
     h("button.icon-btn.ai-more", { title: "More", onclick: (e) => A.contextMenu([
       { label: "New chat", icon: "add", run: newChat }, { label: "History…", icon: "history", run: history }, { label: "Coding CLIs…", icon: "terminal", run: cliMenu },
-      { label: "AI settings…", icon: "settings-gear", run: openSettings }, { label: "Quick provider / model…", icon: "sparkle", run: pickProvider }, { label: "Copy chat as Markdown", icon: "copy", run: exportChat }], e.clientX, e.clientY) }, icon("kebab-horizontal")),
-    h("div.ai-modes", ...[["chat", "Chat"], ["agent", "Agent"]].map(([m, l]) => h("button.chip" + (mode === m ? ".on" : ""), { onclick: () => setMode(m), title: m === "agent" ? "The AI can read, edit files and run commands in your project (asks before changing things)" : "Ask questions with your code as context" }, l))));
+      { label: "AI settings…", icon: "settings-gear", run: openSettings }, { label: "Quick provider / model…", icon: "sparkle", run: pickProvider }, { label: "Continue in the Agents window", icon: "agent", run: () => A.bus.emit("agents:adopt", chat) }, { label: "Copy chat as Markdown", icon: "copy", run: exportChat }], e.clientX, e.clientY) }, icon("kebab-horizontal")),
+    h("div.ai-modes", ...[["chat", "Chat"], ["agent", "Agent"]].map(([m, l]) => h("button.chip" + (chat.mode === m ? ".on" : ""), { onclick: () => setMode(m), title: m === "agent" ? "The AI can read, edit files and run commands in your project (asks before changing things)" : "Ask questions with your code as context" }, l))));
 }
-function setMode(m) { mode = m; renderHead(); A.toast(m === "agent" ? "Agent mode: the AI can use tools in your project" : "Chat mode", { timeout: 1500 }); }
+function setMode(m) { chat.mode = m; renderHead(); A.toast(m === "agent" ? "Agent mode: the AI can use tools in your project" : "Chat mode", { timeout: 1500 }); }
 function renderCtx() {
   const t = A.ed.activeTab(); const sel = A.ed.selectionText();
   const chips = [];
@@ -147,7 +136,7 @@ export function renderSettings(box) {
   draw();
 }
 
-async function pickProvider() {
+export async function pickProvider() {
   const names = Object.entries(PROVIDERS).map(([id, p]) => ({ label: p.label, description: id === A.settings.get("ai.provider") ? "current" : "", value: id }));
   const id = await A.quickPick(names, { placeholder: "Select AI provider" }); if (!id) return;
   A.settings.set("ai.provider", id); A.settings.set("ai.model", ""); const p = PROVIDERS[id];
@@ -156,7 +145,7 @@ async function pickProvider() {
 }
 export async function setKey(id = A.settings.get("ai.provider")) {
   const p = PROVIDERS[id]; if (!p?.key) return A.toast("This provider needs no API key");
-  const v = await A.prompt(`${p.label} API key${p.help ? "\nGet one: " + p.help : ""}`, { password: true, okLabel: "Save key", message: "Stored encrypted in the Android Keystore; never shown again." }); if (!v) return;
+  const v = await A.prompt(`${p.label} API key${p.help ? "\nGet one: " + p.help : ""}`, { password: true, okLabel: "Save key", message: A.N.mode() === "web" ? "Kept in this browser." : "Kept encrypted on this device. It is only sent to this service." }); if (!v) return;
   await A.N.secret.set(p.key, v.trim()); A.toast("API key saved", { kind: "success" });
 }
 async function pickModel() {
@@ -166,49 +155,25 @@ async function pickModel() {
   const m = r === "__manual" ? await A.prompt("Model id") : r; if (!m) return;
   A.settings.state.aiModels = { ...(A.settings.state.aiModels || {}), [A.settings.get("ai.provider")]: m }; A.settings.saveState(); A.settings.set("ai.model", ""); renderHead();
 }
-const authHeader = (p) => (p.key ? (p.kind === "anthropic" ? { "x-api-key": `{{secret:${p.key}}}`, "anthropic-version": "2023-06-01" } : { Authorization: `Bearer {{secret:${p.key}}}` }) : {});
-async function keyFor(p) { if (!p.key) return true; if (await A.N.secret.has(p.key)) return p.key; if (p.fallbackKey && (await A.N.secret.has(p.fallbackKey))) return p.fallbackKey; return false; }
-async function headersFor(p) { const k = await keyFor(p); const hd = authHeader(p); if (k && k !== true && k !== p.key) for (const key of Object.keys(hd)) hd[key] = hd[key].replace(p.key, k); return hd; }
-async function fetchModels(p) {
-  const hd = await headersFor(p);
-  if (p.catalog) { const r = await A.N.net.request({ url: p.catalog, headers: { ...hd, Accept: "application/json" }, timeoutMs: 15000 }); const j = JSON.parse(r.text); return j.map((x) => x.id).filter(Boolean); }
-  // Anthropic's model catalogue is paginated and lives under /v1/models (the
-  // Messages API uses that same /v1 prefix). Follow its cursor so the picker
-  // does not silently omit newer model IDs after the first page.
-  if (p.kind === "anthropic") {
-    const ids = []; let afterId = "";
-    for (let page = 0; page < 10; page++) {
-      const qs = new URLSearchParams({ limit: "100" }); if (afterId) qs.set("after_id", afterId);
-      const r = await A.N.net.request({ url: baseOf(p) + "/v1/models?" + qs, headers: hd, timeoutMs: 15000 });
-      if (r.status >= 400) return null;
-      const j = JSON.parse(r.text); ids.push(...(j.data || []).map((x) => x.id).filter(Boolean));
-      if (!j.has_more || !j.last_id || j.last_id === afterId) break; afterId = j.last_id;
-    }
-    return ids.length ? ids : null;
-  }
-  const r = await A.N.net.request({ url: baseOf(p) + "/models", headers: hd, timeoutMs: 15000 }); if (r.status >= 400) return null;
-  const j = JSON.parse(r.text); const arr = j.data || j.models || []; return arr.map((x) => x.id || x.name).filter(Boolean).sort();
-}
-
 // ---------------------------------------------------------------- history
 async function chatDir() { const d = P.join(A.settings.dataDir, "ai"); await A.N.fs.mkdir(d); return d; }
-const saveChat = debounce(async () => { if (!chat.messages.length) return; try { await A.N.fs.writeText(P.join(await chatDir(), chat.id + ".json"), JSON.stringify(chat)); } catch { /* ignore */ } }, 800);
+const saveChat = debounce(async () => { if (!chat.messages.length) return; try { await A.N.fs.writeText(P.join(await chatDir(), chat.id + ".json"), JSON.stringify(core.serialize(chat))); } catch { /* ignore */ } }, 800);
 async function history() {
   const dir = await chatDir(); const items = [];
   for (const f of await A.N.fs.list(dir).catch(() => [])) { if (!f.n.endsWith(".json")) continue; try { const j = JSON.parse((await A.N.fs.readText(P.join(dir, f.n))).text); items.push({ label: j.title, description: new Date(j.created).toLocaleString(), value: j, m: j.created }); } catch { /* skip */ } }
   items.sort((a, b) => b.m - a.m); if (!items.length) return A.toast("No saved chats yet");
-  const r = await A.quickPick(items, { placeholder: "Open previous chat" }); if (r) { Object.assign(chat, r); renderMsgs(); }
+  const r = await A.quickPick(items, { placeholder: "Open previous chat" }); if (r) { if (chat.stream) stop(); Object.assign(chat, { id: r.id, title: r.title, created: r.created, messages: r.messages || [], allow: false, changes: new Map(r.changes || []) }); renderMsgs(); }
 }
-function newChat() { if (streaming) stop(); sessionAllow = false; Object.assign(chat, { id: uid(), title: "New chat", messages: [], created: Date.now() }); renderMsgs(); inputEl?.focus(); }
+function newChat() { if (chat.stream) stop(); Object.assign(chat, { id: uid(), title: "New chat", messages: [], created: Date.now(), allow: false, changes: new Map() }); renderMsgs(); inputEl?.focus(); }
 
 // ---------------------------------------------------------------- rendering
-function sanitize(html) {
+export function sanitize(html) {
   const t = document.createElement("template"); t.innerHTML = html;
   t.content.querySelectorAll("script,iframe,object,embed,style,link,meta,form,base").forEach((n) => n.remove());
   t.content.querySelectorAll("*").forEach((n) => { for (const a of [...n.attributes]) { if (/^on/i.test(a.name) || (/^(href|src|xlink:href)$/i.test(a.name) && /^\s*javascript:/i.test(a.value))) n.removeAttribute(a.name); } if (n.tagName === "A") { n.setAttribute("rel", "noopener"); } });
   return t.content;
 }
-function renderMarkdown(text, host) {
+export function renderMarkdown(text, host) {
   const html = window.marked ? window.marked.parse(text, { gfm: true, breaks: true }) : `<pre>${esc(text)}</pre>`;
   const frag = sanitize(html); host.replaceChildren(frag);
   host.querySelectorAll("a").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); const u = a.getAttribute("href"); if (/^https?:/.test(u)) A.N.sys.openUrl(u); }));
@@ -265,7 +230,7 @@ export function planText(oldText, ed) {
   return { text };
 }
 /** line diff with 3 lines of context (Myers-lite LCS; very large files fall back to a block replace) */
-function lineDiff(a, b) {
+export function lineDiff(a, b) {
   const x = a.split("\n"), y = b.split("\n"); let pre = 0; while (pre < x.length && pre < y.length && x[pre] === y[pre]) pre++;
   let sx = x.length, sy = y.length; while (sx > pre && sy > pre && x[sx - 1] === y[sy - 1]) { sx--; sy--; }
   const mid = (arr, n) => arr.slice(pre, n); const ma = mid(x, sx), mb = mid(y, sy);
@@ -280,7 +245,7 @@ function lineDiff(a, b) {
   const head = x.slice(Math.max(0, pre - 3), pre).map((l) => [" ", l]), tail = x.slice(sx, sx + 3).map((l) => [" ", l]);
   return [...head, ...ops, ...tail];
 }
-function reviewBody(path, oldText, newText) {
+export function reviewBody(path, oldText, newText) {
   const box = h("div.ai-diff.selectable"); const ops = lineDiff(oldText, newText); let n = 0;
   box.append(h("div.ai-diff-file", path));
   for (const [k, l] of ops) { if (++n > 400) { box.append(h("div.muted", "… diff truncated")); break; } box.append(h("div." + (k === "+" ? "add" : k === "-" ? "del" : "ctxl"), (k === " " ? "  " : k + " ") + l)); }
@@ -347,10 +312,14 @@ function renderMsgs() {
   msgsEl.scrollTop = msgsEl.scrollHeight;
 }
 function welcome() {
-  const p = curProvider();
-  return h("div.ai-welcome", icon("sparkle", "big"), h("div", { style: { fontWeight: 600, fontSize: "calc(14px * var(--fz))" } }, "CodeForge AI"), h("div.muted", `Using ${p.label} · ${curModel() || "no model"}`),
-    h("div.ai-suggest", ...["Explain this file", "Find bugs in the selection", "Write unit tests", "Add comments and docs", "Refactor for readability"].map((t) => h("button.chip", { onclick: () => { inputEl.value = t; send(); } }, t))),
-    h("div.muted", { style: { fontSize: "calc(12px * var(--fz))" } }, "Agent mode lets the AI read, edit files and run commands. Add an API key via ⚙ , keys stay in the Android Keystore."));
+  const p = curProvider(); const needKey = h("div.ai-needkey", { hidden: true });
+  keyFor(p).then((k) => {   // nothing works without a key: offer the way to get one instead of an error after the first question
+    if (k) return; needKey.hidden = false; const url = (p.help || "").match(/https?:\/\/\S+/)?.[0];
+    needKey.replaceChildren(h("p", `To start, connect ${p.label.split(" (")[0]}. It gives you a key, a long password for this app.`), h("div.ai-needkey-acts", h("button.btn.primary", { onclick: async () => { await setKey(); renderMsgs(); } }, "Enter key"), url ? h("button.btn", { onclick: () => A.N.sys.openUrl(url) }, "Get a key") : null, h("button.btn", { onclick: async () => { await pickProvider(); renderMsgs(); } }, "Use another service")));
+  }).catch(() => {});
+  return h("div.ai-welcome", icon("sparkle", "big"), h("div", { style: { fontWeight: 600, fontSize: "calc(14px * var(--fz))" } }, "Ask about your code"), h("div.muted", `Using ${p.label} · ${curModel() || "no model"}`),
+    h("div.ai-suggest", ...["Explain this file", "Find bugs in this file", "Write tests for this", "Add comments"].map((t) => h("button.chip", { onclick: () => { inputEl.value = t; send(); } }, t))),
+    h("div.muted", { style: { fontSize: "calc(12px * var(--fz))" } }, "In Agent mode the AI can also change files and run commands. It asks you first."), needKey);
 }
 function addBubble(m) {
   if (m.role === "tool") return null;
@@ -364,10 +333,11 @@ function msgActions(m) {
   return h("div.ai-actions",
     edits.length > 1 ? h("button.btn.small.primary", { title: "Apply every file change in this reply", onclick: () => applyAll(edits) }, icon("check-all"), ` Apply all (${edits.length})`) : null,
     h("button.icon-btn", { title: "Copy reply", onclick: () => { A.N.sys.clipboardSet(m.text || ""); A.toast("Copied", { timeout: 900 }); } }, icon("copy")),
-    h("button.icon-btn", { title: "Regenerate", onclick: () => regenerate(m) }, icon("refresh")));
+    h("button.icon-btn", { title: "Regenerate", onclick: () => regenerate(m) }, icon("refresh")),
+    h("button.icon-btn", { title: "Report this reply", "aria-label": "Report this reply", onclick: () => reportReply(A, { text: m.text, provider: core.providerId(chat), model: curModel() }) }, icon("report")));
 }
 async function regenerate(m) {
-  if (streaming) return; const i = chat.messages.indexOf(m); if (i < 0) return;
+  if (chat.stream) return; const i = chat.messages.indexOf(m); if (i < 0) return;
   // drop this reply (and anything after it) and ask again
   chat.messages.splice(i); renderMsgs(); await runTurn();
 }
@@ -379,15 +349,6 @@ function toolCard(tc) {
 const summarizeArgs = (i) => Object.values(i || {}).map((v) => String(v).replace(/\s+/g, " ").slice(0, 40)).join(", ").slice(0, 70);
 
 // ---------------------------------------------------------------- context & sending
-async function loadRules() {
-  if (!A.ws.isOpen || !A.settings.get("ai.rules")) { rules = { root: null, text: "", at: 0 }; return; }
-  if (rules.root === A.ws.root && Date.now() - rules.at < 30000) return;
-  let text = "";
-  for (const n of ["AGENTS.md", "CLAUDE.md", ".codeforge/rules.md", ".github/copilot-instructions.md"]) {
-    try { const f = P.join(A.ws.root, n); if (await A.N.fs.exists(f)) { const r = await A.N.fs.readText(f, { max: 40000 }); if (r.text) text += `\n\n# ${n}\n${r.text.slice(0, 6000)}`; } } catch { /* unreadable → skip */ }
-  }
-  rules = { root: A.ws.root, text: text.slice(0, 12000), at: Date.now() };
-}
 async function buildContext() {
   const parts = [], labels = []; let budget = 120_000;
   const add = (path, text, label) => { if (budget <= 0) return; const t = text.length > 40_000 ? text.slice(0, 40_000) + "\n… [truncated]" : text; budget -= t.length; parts.push(`<file path="${A.ws.isOpen && P.inside(A.ws.root, path) ? P.rel(A.ws.root, path) : path}">\n${t}\n</file>`); labels.push(label); };
@@ -398,15 +359,8 @@ async function buildContext() {
   return { text: parts.join("\n"), labels };
 }
 const SLASH = { "/explain": "Explain the code clearly, step by step.", "/fix": "Find and fix the bug(s). Show the corrected code and explain the cause.", "/tests": "Write thorough unit tests for this code using the project's test framework (or a sensible default).", "/docs": "Add concise documentation comments to this code.", "/refactor": "Refactor this code for readability and maintainability without changing behaviour.", "/optimize": "Suggest and apply performance optimizations." };
-function systemPrompt() {
-  const base = `You are CodeForge AI, an expert programming assistant built into an Android code editor (Monaco editor, a terminal with Linux (Alpine, Debian or Ubuntu; install tools with 'pkg install'), live preview, git).\nBe concise and practical. When you output code, use fenced code blocks with a language tag. Prefer minimal diffs: only show changed parts unless asked for the full file.\nWhen you propose a change to a project file, make it applicable with one tap: put it in its own fenced block whose FIRST line is FILE: relative/path (plain text, no comment marker). Then either give the complete new file content, or one or more edit blocks in exactly this form:\n<<<<<<< SEARCH\n(exact existing lines)\n=======\n(replacement lines)\n>>>>>>> REPLACE\nSEARCH text must match the file exactly and be unique. New files: the FILE line plus the full content. Keep prose outside the block.\n${A.ws.isOpen ? `The open project is "${A.ws.name}".` : "No project is open."}\nCurrent date: ${new Date().toDateString()}.`;
-  const agent = mode === "agent" ? `\n\nYou are in AGENT mode with tools to read, search, create and edit files in the project and run shell commands. Work step by step: find files with find_files/search, read before editing, make focused edits with edit_file (exact string replacement) or write_file, then verify with get_problems and by running the project's checks/tests when useful. You may call several read-only tools at once. Paths are relative to the project root.\n\nTERMINALS: you have your own terminals, like a developer at a shell. Use terminal_open to start one per job (for example "dev-server", "tests", "install"), terminal_run to run commands in it (state such as cd and exported variables is kept; use background=true for servers and watchers), terminal_read to check on a running job, terminal_send to answer a prompt or press Ctrl+C, terminal_close when finished. Run independent jobs in separate terminals at the same time. The user can watch every terminal you open. Use run_command only for one quick command. Before relying on node, npm, git or python call environment_status; if the Linux environment is missing use setup_environment, and install what a task needs with install_packages (apk / npm / pip) instead of telling the user to do it. After changing code, run the project's build or tests in a terminal and fix what fails. Stop and give a short summary when the task is done.` : "";
-  const proj = rules.text ? `\n\nProject instructions found in the repository (follow them):${rules.text}` : "";
-  return base + agent + proj + (A.settings.get("ai.systemPrompt") ? "\n\n" + A.settings.get("ai.systemPrompt") : "");
-}
-
 async function send(textOverride) {
-  if (streaming) return;
+  if (chat.stream) return;
   let text = (textOverride ?? inputEl.value).trim(); if (!text) return;
   const p = curProvider(); const k = await keyFor(p);
   if (!k) { if (await A.confirm(`No API key for ${p.label}. Add one now?`, { okLabel: "Add key" })) { await setKey(A.settings.get("ai.provider")); } return; }
@@ -414,7 +368,6 @@ async function send(textOverride) {
   const first = text.split(/\s/)[0];
   if (first === "/agent" || first === "/chat") { inputEl.value = ""; setMode(first.slice(1)); const rest = text.slice(first.length).trim(); if (!rest) return; text = rest; }
   else if (SLASH[first]) text = SLASH[first] + text.slice(first.length);
-  await loadRules();
   if (first === "/clear") { inputEl.value = ""; return newChat(); }
   const c = await buildContext();
   const user = { role: "user", text, apiText: (c.text ? c.text + "\n\n" : "") + text, ctx: c.labels };
@@ -423,135 +376,20 @@ async function send(textOverride) {
   await runTurn();
 }
 
-async function runTurn() {
-  const p = curProvider(); const max = mode === "agent" ? Math.max(5, +A.settings.get("ai.maxSteps") || 60) : 1;
-  streaming = { abort: null, cancelled: false }; setBusy(true); if (mode === "agent") aiedit.setBusy("agent", true);
-  try {
-    for (let step = 0; step < max; step++) {
-      const asst = { role: "assistant", text: "", toolCalls: [] }; chat.messages.push(asst); const el = addBubble(asst); el.classList.add("streaming"); const body = el.querySelector(".ai-md");
-      const done = await streamOnce(p, asst, (t) => { asst.text = t; renderMarkdown(t + "▍", body); msgsEl.scrollTop = msgsEl.scrollHeight; });
-      renderMarkdown(asst.text, body); el.classList.remove("streaming");
-      if (mode === "chat" && !streaming.cancelled && A.settings.get("ai.autoApply")) { const eds = extractEdits(asst.text); if (eds.length) applyAll(eds); }
-      for (const tc of asst.toolCalls) el.append(toolCard(tc));
-      if (streaming.cancelled) break;
-      if (!asst.toolCalls.length) break;
-      let pending = [];                                  // consecutive read-only tools run at the same time, writes/commands one by one in order
-      const exec = async (tc) => { tc.result = await runTool(tc); const st = tc.el?.querySelector(".ai-tool-status"); if (st) st.textContent = tc.result.isError ? "✗" : "✓"; };
-      const busyTerms = new Set();                      // terminal_run calls for different terminals run side by side
-      for (const tc of asst.toolCalls) {
-        if (streaming.cancelled) break;
-        const tkey = tc.name === "terminal_run" ? String(tc.input?.terminal || "main").toLowerCase() : null;
-        if (READONLY.has(tc.name) && !busyTerms.size) pending.push(exec(tc));
-        else if (tkey && !busyTerms.has(tkey)) { busyTerms.add(tkey); pending.push(exec(tc)); }
-        else { await Promise.all(pending); pending = []; busyTerms.clear(); await exec(tc); }
-      }
-      await Promise.all(pending);
-      if (streaming.cancelled) break;
-      void done;
-    }
-  } catch (e) { if (!streaming?.cancelled) { const err = { role: "assistant", text: "⚠️ " + (e.message || e), error: true }; chat.messages.push(err); addBubble(err); } }
-  finally { streaming = null; setBusy(false); aiedit.setBusy("agent", false); saveChat(); msgsEl.scrollTop = msgsEl.scrollHeight; }
+function onText(m, t, done) {
+  const body = m.el?.querySelector(".ai-md"); if (!body) return;
+  renderMarkdown(done ? t : t + "▍", body); msgsEl.scrollTop = msgsEl.scrollHeight;
+  if (!done) return;
+  m.el.classList.remove("streaming");
+  if (chat.mode === "chat" && !chat.stream?.cancelled && A.settings.get("ai.autoApply")) { const eds = extractEdits(m.text); if (eds.length) applyAll(eds); }
 }
+function toolDone(tc) { const st = tc.el?.querySelector(".ai-tool-status"); if (st) st.textContent = tc.result.isError ? "✗" : "✓"; }
+async function runTurn() { try { await core.runTurn(chat, { reviewBody }); } finally { refreshActions(); saveChat(); msgsEl.scrollTop = msgsEl.scrollHeight; } }
+/** The buttons under a reply depend on its final text ("Apply all"), so they are drawn again once it is complete. */
+function refreshActions() { const m = chat.messages[chat.messages.length - 1]; if (m?.role !== "assistant" || m.error || !m.el) return; m.el.querySelector(".ai-actions")?.replaceWith(msgActions(m)); }
 const note = (t) => { let n = msgsEl?.querySelector(".ai-note"); if (!t) return n?.remove(); if (!n) { n = h("div.ai-note.muted"); msgsEl.append(n); } n.textContent = t; msgsEl.scrollTop = msgsEl.scrollHeight; };
 function setBusy(b) { sendBtn.replaceChildren(icon(b ? "debug-stop" : "send")); sendBtn.title = b ? "Stop" : "Send"; }
-function stop() { if (!streaming) return; streaming.cancelled = true; streaming.abort?.(); }
-
-// ---------------------------------------------------------------- provider calls (streaming)
-const TOOLS = [
-  { name: "list_dir", description: "List files and folders in a directory of the project (relative path, '.' for root).", props: { path: { type: "string" } }, req: ["path"] },
-  { name: "read_file", description: "Read a text file from the project.", props: { path: { type: "string" } }, req: ["path"] },
-  { name: "search", description: "Search the project for a text string or regex. Returns matching lines with file and line number.", props: { query: { type: "string" }, regex: { type: "boolean" } }, req: ["query"] },
-  { name: "find_files", description: "Find files by name. Accepts a substring or a glob like 'src/**/*.test.js'. Returns project-relative paths.", props: { pattern: { type: "string" } }, req: ["pattern"] },
-  { name: "get_problems", description: "List the current errors and warnings (diagnostics) of open files, or of one file if path is given.", props: { path: { type: "string" } }, req: [] },
-  { name: "open_file", description: "Show a file in the editor for the user, optionally at a line.", props: { path: { type: "string" }, line: { type: "number" } }, req: ["path"] },
-  { name: "delete_file", description: "Delete a file or folder (asks the user first).", props: { path: { type: "string" } }, req: ["path"] },
-  { name: "write_file", description: "Create or overwrite a file with the given full content.", props: { path: { type: "string" }, content: { type: "string" } }, req: ["path", "content"] },
-  { name: "edit_file", description: "Replace one exact occurrence of old_string with new_string in a file. old_string must match exactly (including whitespace) and be unique.", props: { path: { type: "string" }, old_string: { type: "string" }, new_string: { type: "string" }, replace_all: { type: "boolean" } }, req: ["path", "old_string", "new_string"] },
-  { name: "run_command", description: "Run ONE short shell command in the project root and return its output (Linux environment if installed, else Android sh). Nothing is remembered between calls. For anything long, stateful (cd, venv, exports), interactive, or a server/watcher, use terminal_open and terminal_run instead.", props: { command: { type: "string" } }, req: ["command"] },
-  ...aterm.TOOLS,
-];
-/** glob → RegExp: ** = any depth, * = within a folder, ? = one character */
-function globRe(g) {
-  let o = "";
-  for (let k = 0; k < g.length; k++) {
-    const c = g[k];
-    if (c === "*") { if (g[k + 1] === "*") { k++; if (g[k + 1] === "/") { k++; o += "(?:.*/)?"; } else o += ".*"; } else o += "[^/]*"; }
-    else if (c === "?") o += "[^/]";
-    else o += c.replace(/[.+^${}()|[\]\\]/g, "\\$&");
-  }
-  return new RegExp("^" + o + "$", "i");
-}
-const READONLY = new Set(["list_dir", "read_file", "search", "find_files", "get_problems", "open_file", ...aterm.READONLY]);
-const schema = (t) => ({ type: "object", properties: t.props, required: t.req });
-const toolsFor = (p) => (mode !== "agent" ? undefined : p.kind === "anthropic" ? TOOLS.map((t) => ({ name: t.name, description: t.description, input_schema: schema(t) })) : TOOLS.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: schema(t) } })));
-
-function toApi(p) {
-  const out = []; const msgs = chat.messages.filter((m) => !m.error);
-  // keep long agent runs inside the model's context window: old tool output and old attached files are shortened
-  const lastUsers = new Set(msgs.filter((m) => m.role === "user").slice(-2)); const recentTools = new Set(msgs.flatMap((m) => m.toolCalls || []).slice(-8));
-  const toolOut = (tc) => { if (!tc.result) return "(cancelled)"; const o = String(tc.result.output); return recentTools.has(tc) || o.length <= 1500 ? o : o.slice(0, 1500) + "\n…[older tool output trimmed]"; };
-  for (let i = 0; i < msgs.length; i++) {
-    const m = msgs[i];
-    if (m.role === "user") { out.push({ role: "user", content: lastUsers.has(m) ? (m.apiText ?? m.text) : m.text }); continue; }
-    if (!m.text && !m.toolCalls?.length) continue;
-    if (p.kind === "anthropic") {
-      const blocks = []; if (m.text) blocks.push({ type: "text", text: m.text }); for (const tc of m.toolCalls || []) blocks.push({ type: "tool_use", id: tc.id, name: tc.name, input: tc.input || {} });
-      out.push({ role: "assistant", content: blocks });
-      if (m.toolCalls?.length) out.push({ role: "user", content: m.toolCalls.map((tc) => ({ type: "tool_result", tool_use_id: tc.id, content: toolOut(tc), is_error: !!tc.result?.isError })) });
-    } else {
-      const o = { role: "assistant", content: m.text || null }; if (m.toolCalls?.length) o.tool_calls = m.toolCalls.map((tc) => ({ id: tc.id, type: "function", function: { name: tc.name, arguments: JSON.stringify(tc.input || {}) } }));
-      out.push(o); for (const tc of m.toolCalls || []) out.push({ role: "tool", tool_call_id: tc.id, content: toolOut(tc) });
-    }
-  }
-  return out;
-}
-
-async function* sse(stream) {
-  let buf = "";
-  for await (const chunk of stream.body) {
-    buf += textDec.decode(chunk, { stream: true }).replace(/\r\n/g, "\n");
-    let i; while ((i = buf.indexOf("\n\n")) >= 0) { const block = buf.slice(0, i); buf = buf.slice(i + 2); const data = block.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trimStart()).join("\n"); if (data) yield data; }
-  }
-  if (buf.trim().startsWith("data:")) yield buf.trim().slice(5).trimStart();
-}
-
-async function streamOnce(p, asst, onText) {
-  const hd = { ...(await headersFor(p)), "Content-Type": "application/json", Accept: "text/event-stream" };
-  const temp = A.settings.get("ai.temperature"); const messages = toApi(p); const tools = toolsFor(p);
-  let url, body;
-  if (p.kind === "anthropic") { url = baseOf(p) + "/v1/messages"; body = { model: curModel(), max_tokens: 8192, stream: true, system: systemPrompt(), messages, temperature: temp, ...(tools ? { tools } : {}) }; }
-  else { url = baseOf(p) + "/chat/completions"; body = { model: curModel(), stream: true, messages: [{ role: "system", content: systemPrompt() }, ...messages], temperature: temp, ...(tools ? { tools } : {}) }; if (A.settings.get("ai.provider") === "openai" && /^(o\d|gpt-5)/.test(curModel())) delete body.temperature; }
-  let s, head;
-  for (let attempt = 0; ; attempt++) {                       // transient failures (rate limit, overloaded, flaky mobile network) are retried with backoff
-    s = A.N.net.stream({ url, method: "POST", headers: hd, body: JSON.stringify(body), timeoutMs: 15 * 60_000 }); streaming.abort = () => s.abort();
-    let err = null; try { head = await s.head; } catch (e) { err = e; }
-    if (streaming.cancelled) throw new Error("cancelled");
-    if (!err && head.status < 400) break;
-    const status = err ? 0 : head.status; const transient = err || status === 429 || status === 408 || status >= 500;
-    let t = ""; if (!err) { try { for await (const c of s.body) t += textDec.decode(c); } catch { /* ignore */ } }
-    if (transient && attempt < 3) { const wait = [1500, 4000, 9000][attempt]; note(`${status ? "Server busy (" + status + ")" : "Connection problem"} , retrying in ${Math.round(wait / 1000)}s…`); await new Promise((r) => setTimeout(r, wait)); if (streaming.cancelled) throw new Error("cancelled"); continue; }
-    let msg = err ? err.message : t; try { const j = JSON.parse(t); msg = j.error?.message || j.message || t; } catch { /* raw */ }
-    throw new Error(`${status || "network"}: ${String(msg).slice(0, 400)}`);
-  }
-  note("");
-  let text = ""; const tcs = new Map();
-  for await (const data of sse(s)) {
-    if (streaming.cancelled) break; if (data === "[DONE]") break; let j; try { j = JSON.parse(data); } catch { continue; }
-    if (p.kind === "anthropic") {
-      if (j.type === "content_block_start" && j.content_block?.type === "tool_use") tcs.set(j.index, { id: j.content_block.id, name: j.content_block.name, json: "" });
-      else if (j.type === "content_block_delta") { if (j.delta?.type === "text_delta") { text += j.delta.text; onText(text); } else if (j.delta?.type === "input_json_delta") { const t = tcs.get(j.index); if (t) t.json += j.delta.partial_json; } }
-      else if (j.type === "error") throw new Error(j.error?.message || "stream error");
-    } else {
-      if (j.error) throw new Error(j.error.message || JSON.stringify(j.error));
-      const d = j.choices?.[0]?.delta; if (!d) continue;
-      if (d.content) { text += d.content; onText(text); }
-      for (const t of d.tool_calls || []) { const e = tcs.get(t.index) || { id: "", name: "", json: "" }; if (t.id) e.id = t.id; if (t.function?.name) e.name += t.function.name; if (t.function?.arguments) e.json += t.function.arguments; tcs.set(t.index, e); }
-    }
-  }
-  asst.text = text;
-  asst.toolCalls = [...tcs.values()].filter((t) => t.name).map((t) => { let input = {}; try { input = t.json ? JSON.parse(t.json) : {}; } catch { input = { _raw: t.json }; } return { id: t.id || uid(), name: t.name, input }; });
-  return true;
-}
+function stop() { core.stop(chat); }
 
 // ---------------------------------------------------------------- agent tools
 const rel = (p) => { if (!A.ws.isOpen) throw new Error("No project open"); const full = P.norm(String(p).startsWith("/") ? p : P.join(A.ws.root, p || ".")); if (!P.inside(A.ws.root, full)) throw new Error("Path outside the project: " + p); return full; };
@@ -561,56 +399,13 @@ function diffView(oldS, newS) {
   for (const l of String(newS).split("\n").slice(0, 60)) box.append(h("div.add", "+ " + l));
   return box;
 }
+/** Approval dialog of the side bar (the Agents window shows its own, inside the session). */
 async function approve(title, detail, { diff, body: ready, force = false } = {}) {
-  if (!force && (!A.settings.get("ai.agentConfirm") || sessionAllow)) return true;
+  if (!force && (!A.settings.get("ai.agentConfirm") || chat.allow)) return true;
   const body = ready || (diff ? diffView(diff.old, diff.new) : h("pre.selectable", { style: { whiteSpace: "pre-wrap", maxHeight: "50vh", overflow: "auto", font: "calc(12px * var(--fz)) var(--mono)", margin: 0 } }, detail));
   const r = await A.modal({ title, width: 600, className: "tall", body, buttons: [{ label: "Reject", value: false, danger: true }, ...(force ? [] : [{ label: "Allow all in this chat", value: "all" }]), { label: "Allow", value: true, primary: true }] });
-  if (r === "all") { sessionAllow = true; return true; }
+  if (r === "all") { chat.allow = true; return true; }
   return r === true;
-}
-/** Agent file write: on disk right away (shell commands see it), and the editor follows: the file opens in a preview tab and the changed lines flash. */
-async function agentWrite(full, text, { exists, bom = false } = {}) {
-  if (exists && !A.ed.getDoc(full) && A.settings.get("ai.followAgent") !== false) await A.ed.openFile(full, { preview: true, focus: false, reveal: false }).catch(() => {});
-  const doc = A.ed.getDoc(full);
-  await A.N.fs.mkdir(P.dir(full)); await A.N.fs.writeText(full, text, { bom: doc?.bom ?? bom });
-  A.ws.emit("changed", new Set([P.dir(full)]));
-  if (doc?.model) await A.ed.syncFromDisk(full, { source: "ai", reveal: true });
-  else if (!exists && A.settings.get("ai.followAgent") !== false) A.ed.openFile(full, { preview: true, focus: false }).catch(() => {});
-}
-async function runTool(tc) {
-  const i = tc.input || {}; const ok = (output) => ({ output, isError: false }), bad = (e) => ({ output: String(e.message || e), isError: true });
-  try {
-    switch (tc.name) {
-      case "list_dir": { const items = await A.N.fs.list(rel(i.path)); return ok(items.filter((x) => x.n !== ".git" && x.n !== "node_modules").sort((a, b) => a.n.localeCompare(b.n)).map((x) => (x.t === "d" ? x.n + "/" : x.n)).join("\n") || "(empty)"); }
-      case "read_file": { const r = await A.N.fs.readText(rel(i.path), { max: 400_000 }); if (r.binary) return bad("binary file"); if (r.tooLarge) return bad("file too large"); return ok(r.text.length > 60_000 ? r.text.slice(0, 60_000) + "\n…[truncated]" : r.text); }
-      case "search": { const r = await A.N.search.text({ id: uid(), root: A.ws.root, query: String(i.query), regex: !!i.regex, caseSensitive: false, wholeWord: false, include: [], exclude: ["node_modules", ".git", "dist", "build"], max: 60 }); return ok(r.results.map((m) => `${m.rel}:${m.line}: ${m.text.trim().slice(0, 160)}`).join("\n") || "no matches"); }
-      case "find_files": {
-        const files = await A.ws.fileIndex(); const q = String(i.pattern || "").trim(); if (!q) return bad("empty pattern");
-        const re = /[*?]/.test(q) ? globRe(q) : null;
-        const hit = files.filter((f) => (re ? re.test(f) : f.toLowerCase().includes(q.toLowerCase()))).slice(0, 200); return ok(hit.join("\n") || "no files match");
-      }
-      case "get_problems": {
-        const mon = A.ed.monaco; if (!mon) return ok("editor not ready"); const want = i.path ? rel(i.path) : null;
-        const ms = mon.editor.getModelMarkers({}).filter((m) => m.severity >= 4 && (!want || m.resource.path === want || m.resource.fsPath === want));
-        return ok(ms.slice(0, 80).map((m) => `${P.rel(A.ws.root, m.resource.path)}:${m.startLineNumber}:${m.startColumn} ${m.severity >= 8 ? "error" : "warning"}: ${m.message}`).join("\n") || "no problems");
-      }
-      case "open_file": { const full = rel(i.path); await A.ed.openFile(full, { line: i.line || undefined }); return ok("Opened " + P.rel(A.ws.root, full)); }
-      case "delete_file": { const full = rel(i.path); if (full === A.ws.root) return bad("refusing to delete the project root"); if (!(await approve(`Delete ${P.rel(A.ws.root, full)}?`, "This cannot be undone."))) return bad("Rejected by user"); await A.N.fs.rm(full); A.ws.emit("changed", new Set([P.dir(full)])); return ok("Deleted " + P.rel(A.ws.root, full)); }
-      case "write_file": {
-        const full = rel(i.path); const exists = await A.N.fs.exists(full); const doc = A.ed.getDoc(full); const content = String(i.content);
-        let oldText = ""; if (exists) { if (doc?.model) oldText = doc.model.getValue(); else { const r = await A.N.fs.readText(full); oldText = r.text ?? ""; } }
-        if (!(await approve(`${exists ? "Overwrite" : "Create"} ${P.rel(A.ws.root, full)}?`, content.slice(0, 4000), { body: exists ? reviewBody(P.rel(A.ws.root, full), oldText, content) : undefined }))) return bad("Rejected by user");
-        await agentWrite(full, content, { exists }); return ok(`Wrote ${P.rel(A.ws.root, full)} (${content.length} chars)`); }
-      case "edit_file": {
-        const full = rel(i.path); const doc = A.ed.getDoc(full); const r = doc?.model ? { text: doc.model.getValue(), bom: doc.bom } : await A.N.fs.readText(full);   // the editor's text wins: it may hold unsaved edits of the user
-        if (r.text == null) return bad("cannot read file"); const n = r.text.split(i.old_string).length - 1; if (n === 0) return bad("old_string not found (must match exactly)"); if (n > 1 && !i.replace_all) return bad(`old_string occurs ${n} times; make it unique or pass replace_all`);
-        const next = i.replace_all ? r.text.split(i.old_string).join(i.new_string) : r.text.replace(i.old_string, () => i.new_string);
-        if (!(await approve(`Edit ${P.rel(A.ws.root, full)}?`, "", { body: reviewBody(P.rel(A.ws.root, full), r.text, next) }))) return bad("Rejected by user");
-        await agentWrite(full, next, { exists: true, bom: r.bom }); return ok("Edited " + P.rel(A.ws.root, full)); }
-      case "run_command": { if (!(await aterm.allowRun("Run command?", String(i.command)))) return bad("Rejected by user"); const r = await A.N.proc.exec({ line: String(i.command), cwd: A.ws.root, timeoutMs: 120_000 }); const out = r.out.length > 8000 ? "…" + r.out.slice(-8000) : r.out; A.ws.invalidate(); return { output: `exit code ${r.code}${r.timedOut ? " (timed out)" : ""}\n${out}`, isError: r.code !== 0 }; }
-      default: if (aterm.has(tc.name)) return await aterm.call(tc.name, i, { cancelled: () => !!streaming?.cancelled }); return bad("unknown tool " + tc.name);
-    }
-  } catch (e) { return bad(e); }
 }
 
 // ---------------------------------------------------------------- editor selection actions

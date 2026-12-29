@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Fluid } from "../components/Fx.jsx";
 import DocsBody from "../components/DocsBody.jsx";
 import { url } from "../lib/site.js";
 import CopyBlock from "../components/CopyBlock.jsx";
@@ -25,7 +24,7 @@ const Step = ({ id, n, title, children, shots }) => (
 );
 
 const TOC = [["get", "Get CodeForge"], ["project", "First project"], ["menu", "The menu"], ["modes", "Two modes"], ["terminal", "Terminal mode"],
-  ["linux", "Linux systems"], ["server", "Use it like a server"], ["desktop", "Big screens & web"], ["appearance", "Light & dark"], ["storage", "Storage"], ["ai", "AI assistant"], ["limits", "Limits & fixes"],
+  ["linux", "Linux systems"], ["server", "Use it like a server"], ["desktop", "Big screens & web"], ["appearance", "Light & dark"], ["storage", "Storage"], ["ai", "AI and agents"], ["limits", "Limits & fixes"],
   ["docs", "Docs & resources"], ["d-files", "Where files live"], ["d-cf", "The cf command"], ["d-preview", "Run & preview"], ["d-github", "GitHub"], ["d-extensions", "Extensions"], ["d-keys", "Shortcuts"], ["d-security", "Privacy & security"], ["d-faq", "FAQ"], ["d-more", "Resources"]];
 
 /** Which step is being read: the last one whose top has passed a line a third of the way down the screen. */
@@ -61,8 +60,7 @@ const IDS = TOC.map(([id]) => id);
 export default function Guide() {
   const cur = useSpy(IDS);
   return (<>
-    <section className="page-head has-fx guide-head"><Fluid /><div className="wrap prose">
-      <p className="eyebrow">Guide</p>
+    <section className="page-head"><div className="wrap prose">
       <h1>Learn CodeForge in twelve steps</h1>
       <p className="sub" style={{ margin: 0 }}>From installing CodeForge to running a full Linux terminal on your phone. Every picture is a real screen from the app, and follows the light or dark theme you picked.</p>
       <div className="actions" style={{ marginTop: 24 }}><a className="btn primary" href="#get">Start reading</a><a className="btn" href="#terminal">Jump to Terminal mode</a></div>
@@ -80,15 +78,16 @@ export default function Guide() {
 
       <Step id="project" n={2} title="Open or create a project"
         shots={<Shot name="phone-editor" alt="A React file open in the editor on a phone" />}>
-        <p>On the start screen choose <strong>Open Folder</strong>, <strong>New Project</strong> (HTML, Node, Python, Vite…), <strong>Open ZIP Project</strong> or <strong>Clone Repository</strong>.</p>
-        <p>Files open in tabs. The editor is the same one VS Code uses, with completions, multi-cursor, search and replace, and formatting. The bottom bar switches between Files, Search, Editor, Terminal and More.</p>
+        <p>On the start screen tap <strong>New project</strong> and choose “Web page” if this is your first one, or bring your own: <strong>Open a folder</strong>, <strong>Open a ZIP file</strong> or <strong>Copy from GitHub</strong>. The first steps below them lead you through the rest.</p>
+        <p>Files open in tabs. The editor is the same one VS Code uses, with completions, multi-cursor, search and replace, and formatting. The bottom bar switches between Files, Editor, Terminal, Agents and More.</p>
         <p>Tap <strong>▶</strong> in the top bar to run the current file or start the project's dev server; the preview opens when the server prints its address.</p>
       </Step>
 
       <Step id="menu" n={3} title="The menu"
         shots={<Shot name="phone-menu" alt="The main menu with the project header and quick-access tiles" />}>
-        <p>Tap <strong>☰</strong> (top left) for the main menu. At the top is the current project with <strong>Close folder</strong> and <strong>Switch</strong>. Below that are quick tiles: Storage, Tasks, Security, Extensions, AI, Terminal, Search and Settings. Every desktop menu (File, Edit, View, Run, Terminal…) is underneath.</p>
+        <p>Tap <strong>☰</strong> (top left) for the main menu. At the top is the current project with <strong>Close folder</strong> and <strong>Switch</strong>. Below that are quick tiles: Storage, Tasks, Security, Extensions, Agents, Terminal, Search and Settings. Every desktop menu (File, Edit, View, Run, Terminal…) is underneath.</p>
         <p>Type in the search box to find any menu item or command. On a keyboard, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> opens the command palette.</p>
+        <p>Not sure what a button does? Choose <strong>Help → What is this?</strong> and tap it. <strong>Take the tour</strong> is in the same menu.</p>
       </Step>
 
       <Step id="modes" n={4} title="Two modes: CodeForge All and Terminal">
@@ -121,9 +120,9 @@ export default function Guide() {
         <div className="tablewrap"><table>
           <thead><tr><th>System</th><th>Download</th><th>Packages</th><th>Good for</th></tr></thead>
           <tbody>
-            <tr><td>Alpine Linux</td><td>~4 MB</td><td>apk</td><td>Small and fast. Uses musl, so a few prebuilt binaries made for other systems do not run.</td></tr>
-            <tr><td>Debian 12</td><td>~30 MB</td><td>apt</td><td>The classic server system; most Linux guides work as written.</td></tr>
-            <tr><td>Ubuntu 24.04 LTS</td><td>~30 MB</td><td>apt</td><td>Matches most tutorials and VPS setups.</td></tr>
+            <tr><td>Alpine Linux</td><td>~4 MB (built into the Google Play version)</td><td>apk</td><td>Small and fast. Uses musl, so a few prebuilt binaries made for other systems do not run.</td></tr>
+            <tr><td>Debian 12</td><td>~30 MB (APK version)</td><td>apt</td><td>The classic server system; most Linux guides work as written.</td></tr>
+            <tr><td>Ubuntu 24.04 LTS</td><td>~30 MB (APK version)</td><td>apt</td><td>Matches most tutorials and VPS setups.</td></tr>
           </tbody>
         </table></div>
         <p>The same <code>pkg</code> command works on all three. On Debian and Ubuntu it uses apt and translates common Alpine package names for you:</p>
@@ -159,8 +158,10 @@ export default function Guide() {
         <p>Menu → <strong>Storage</strong> shows what uses space: projects, node_modules, Linux systems, package caches, extensions and more, each with what is safe to clear. <strong>Clean</strong> removes caches and temporary files. Each Linux system you installed is listed and can be removed.</p>
       </Step>
 
-      <Step id="ai" n={11} title="AI assistant">
+      <Step id="ai" n={11} title="AI assistant and agents"
+        shots={<><Shot name="phone-agents" alt="Giving a task to an agent" /><Shot name="phone-agents-ask" alt="The agent asks before it changes a file" /></>}>
         <p>Open the AI side bar (✦ in the top bar, or the AI tile in the menu) and add an API key for Claude, OpenAI, Gemini or another provider in its settings. Ask questions about the open file, or switch to <strong>Agent</strong> mode: the assistant then edits files and can open terminals of its own to install tools, run builds and tests, always showing what it does.</p>
+        <p>For whole tasks open the <strong>Agents</strong> window from the bottom bar. Describe what you want, choose the project, and pick <strong>Plan</strong> if you want to see the steps first. The agent asks before every change until you allow more. When it is done, open the list of changed files; you can undo each one. Start as many sessions as you like: they keep working while you edit.</p>
         <p>Command-line agents such as Claude Code, Codex and Gemini CLI run in the Linux terminal: <code>cf install claude</code>.</p>
       </Step>
 

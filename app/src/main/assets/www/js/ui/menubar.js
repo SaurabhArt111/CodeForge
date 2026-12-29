@@ -9,6 +9,7 @@ import { bus } from "../core/events.js";
 import * as seccenter from "./securitycenter.js";
 import { ws } from "./workspace.js";
 import * as jobs from "../core/jobs.js";
+import { settings } from "../core/settings.js";
 
 const run = (id) => () => cmd.run(id);
 const act = (id) => () => { const e = ed.activeEditor(); if (!e) return; e.focus(); e.trigger("menu", id, null); };
@@ -18,7 +19,7 @@ const MENUS = {
     { separator: true }, { label: "Open Folder…", icon: "folder-opened", run: run("file.openFolder") }, { label: "Clone Repository…", icon: "repo-clone", run: run("file.clone") }, { label: "Open Zip…", icon: "file-zip", run: run("file.openZip") },
     { separator: true }, { label: "Close Folder", icon: "close", run: run("file.closeFolder"), disabled: !ws.isOpen },
     { separator: true }, { label: "Save", icon: "save", keys: "Ctrl+S", run: run("file.save") }, { label: "Save All", icon: "save-all", run: run("file.saveAll") }, { label: "Save As…", icon: "save-as", run: run("file.saveAs") },
-    { separator: true }, { label: "Compress & Export to Downloads…", icon: "cloud-download", run: run("file.exportDownloads") }, { label: "Export Folder to Device…", icon: "export", run: run("file.export") }, { label: "Transfer to another CodeForge…", icon: "export", run: run("file.transferOut") }, { label: "Import bundle (.cfbundle)…", icon: "package", run: run("file.transferIn") }, { label: "Close Editor", icon: "close", run: run("file.close") }, { label: "Close Folder", icon: "close-all", run: run("file.closeFolder") },
+    { separator: true }, { label: "Compress & Export to Downloads…", icon: "cloud-download", run: run("file.exportDownloads") }, { label: "Export Folder to Device…", icon: "export", run: run("file.export") }, settings.state.linked?.[ws.root] ? { label: "Save Back to the Original Folder…", icon: "cloud-upload", run: run("file.saveBack") } : null, { label: "Transfer to another CodeForge…", icon: "export", run: run("file.transferOut") }, { label: "Import bundle (.cfbundle)…", icon: "package", run: run("file.transferIn") }, { label: "Close Editor", icon: "close", run: run("file.close") }, { label: "Close Folder", icon: "close-all", run: run("file.closeFolder") },
   ],
   Edit: () => [
     { label: "Undo", icon: "discard", keys: "Ctrl+Z", run: act("undo") }, { label: "Redo", icon: "redo", keys: "Ctrl+Shift+Z", run: act("redo") }, { separator: true },
@@ -33,7 +34,7 @@ const MENUS = {
   View: () => [
     { label: "Command Palette…", icon: "terminal", keys: "Ctrl+Shift+P", run: () => cmd.palette() }, { separator: true },
     { label: "Explorer", icon: "files", run: run("view.explorer") }, { label: "Search", icon: "search", run: run("view.search") }, { label: "Source Control", icon: "source-control", run: run("view.git") },
-    { label: "Extensions", icon: "extensions", run: run("view.extensions") }, { label: "AI Assistant", icon: "sparkle", run: run("view.ai") }, { separator: true },
+    { label: "Extensions", icon: "extensions", run: run("view.extensions") }, { label: "AI Assistant", icon: "sparkle", run: run("view.ai") }, { label: "Agents Window", icon: "agent", keys: "Ctrl+Alt+A", run: run("agents.open") }, { separator: true },
     { label: "Toggle Sidebar", icon: "layout-sidebar-left", keys: "Ctrl+B", run: run("view.sidebar") }, { label: "Toggle Bottom Panel", icon: "layout-panel", run: run("sheet.toggleBottom") },
     { label: "Toggle Secondary Side Bar (AI Assistant)", icon: "layout-sidebar-right", run: run("sheet.toggleRight") }, { label: "Split Editor", icon: "split-horizontal", run: run("view.split") },
     { separator: true }, { label: "Word Wrap", icon: "word-wrap", run: run("view.wordWrap") }, { label: "Minimap", icon: "map", run: run("view.minimap") }, { label: "Settings", icon: "settings-gear", run: run("view.settings") },
@@ -53,7 +54,7 @@ const MENUS = {
     { label: "Open Terminal as Page", icon: "screen-full", run: run("sheet.terminalPage") }, { label: "Move Terminal to Top", icon: "arrow-up", run: run("sheet.terminalTop") },
   ],
   Security: () => seccenter.menuItems(run),
-  Help: () => [{ label: "Crash Reports", icon: "bug", run: run("sys.crashes") }, { label: "Diagnostics", icon: "pulse", run: run("sys.diagnostics") }, { label: "Linux Environment Setup", icon: "server-environment", run: run("env.setup") }, { separator: true }, { label: "About CodeForge", icon: "info", run: run("help.about") }],
+  Help: () => [{ label: "What Is This?", icon: "question", run: run("help.what") }, { label: "Take the Tour", icon: "compass", run: run("help.tour") }, { label: "Show All Tips Again", icon: "lightbulb", run: run("help.tips") }, { separator: true }, { label: "Crash Reports", icon: "bug", run: run("sys.crashes") }, { label: "Diagnostics", icon: "pulse", run: run("sys.diagnostics") }, { label: "Linux Environment Setup", icon: "server-environment", run: run("env.setup") }, { separator: true }, { label: "Privacy Policy", icon: "shield", run: run("help.privacy") }, { label: "About CodeForge", icon: "info", run: run("help.about") }],
 };
 
 const MENU_ICONS = { File: "file", Edit: "edit", Selection: "selection", View: "eye", Go: "go-to-file", Run: "play", Terminal: "terminal", Security: "shield", Help: "question" };
@@ -68,7 +69,7 @@ export function openMainMenu(x, y) {
   };
   const tiles = [
     { label: "Storage", icon: "database", run: run("storage.open") }, { label: "Tasks", icon: "sync", run: run("jobs.open"), badge: running || "" }, { label: "Security", icon: "shield", run: run("sec.open") }, { label: "Extensions", icon: "extensions", run: run("view.extensions") },
-    { label: "AI", icon: "sparkle", run: run("view.ai") }, { label: "Terminal", icon: "terminal", run: run("app.terminalMode") }, { label: "Search", icon: "search", run: run("view.search") }, { label: "Settings", icon: "settings-gear", run: run("view.settings") },
+    { label: "Agents", icon: "agent", run: run("agents.open") }, { label: "Terminal", icon: "terminal", run: run("app.terminalMode") }, { label: "Search", icon: "search", run: run("view.search") }, { label: "Settings", icon: "settings-gear", run: run("view.settings") },
   ];
   navMenu([
     { node: projectNode }, { heading: "Quick access" }, { tiles }, { heading: "Menus" },

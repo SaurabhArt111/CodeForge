@@ -33,6 +33,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewCompat
@@ -41,6 +42,7 @@ import dev.codeforge.ide.bridge.Bridge
 import dev.codeforge.ide.core.CrashRecorder
 import dev.codeforge.ide.core.FsOps
 import dev.codeforge.ide.core.Paths
+import dev.codeforge.ide.core.SystemUi
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
@@ -55,6 +57,9 @@ import java.util.concurrent.TimeUnit
  */
 class MainActivity : Activity(), Bridge.Host {
     private lateinit var web: WebView
+    /** Holds the WebView; padded by the system bars and the keyboard (edge-to-edge). */
+    private lateinit var root: FrameLayout
+    private val back = SystemUi.BackHandler(this) { goBack() }
     private var pick: Pair<String, CompletableFuture<JSONObject?>>? = null
     private var fileChooser: ValueCallback<Array<Uri>>? = null
     private val ui = android.os.Handler(android.os.Looper.getMainLooper())
@@ -79,8 +84,9 @@ class MainActivity : Activity(), Bridge.Host {
         Bridge.host = this
         CrashRecorder.crumb("MainActivity.onCreate" + if (savedInstanceState != null) " (restored)" else "")
         buildWebView()
-        setContentView(web)
-        requestNotificationPermission()
+        root = FrameLayout(this).apply { setBackgroundColor(0xFF1E1E1E.toInt()); addView(web) }
+        setContentView(root)
+        SystemUi.edgeToEdge(this, root)
         handleIntent(intent)
         web.loadUrl("https://appassets.androidplatform.net/index.html")
     }
@@ -149,6 +155,12 @@ class MainActivity : Activity(), Bridge.Host {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (!::web.isInitialized) { super.onBackPressed(); return }
+        goBack()
+    }
+
+    /** Asks the page to close whatever is open on top; with nothing left the app goes to the background and keeps running. */
+    private fun goBack() {
+        if (!::web.isInitialized) { moveTaskToBack(true); return }
         web.evaluateJavascript("(window.__cfBack && window.__cfBack()) === true") { r ->
             if (r != "true") moveTaskToBack(true)
         }
@@ -168,7 +180,8 @@ class MainActivity : Activity(), Bridge.Host {
             allowFileAccess = false
             allowContentAccess = false
             mediaPlaybackRequiresUserGesture = false
-            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW // IDE (https) embeds http://127.0.0.1 previews
+            // Previews from http://localhost and http://127.0.0.1 are never "mixed content" for the WebView; only the full build also embeds plain http pages.
+            mixedContentMode = if (BuildConfig.ALLOW_CLEARTEXT) WebSettings.MIXED_CONTENT_ALWAYS_ALLOW else WebSettings.MIXED_CONTENT_NEVER_ALLOW
             setSupportZoom(false)
             builtInZoomControls = false
             textZoom = 100
@@ -209,7 +222,9 @@ class MainActivity : Activity(), Bridge.Host {
 
         web.webChromeClient = object : WebChromeClient() {
             override fun onConsoleMessage(m: ConsoleMessage): Boolean {
-                android.util.Log.d("CodeForgeWeb", "${m.sourceId()}:${m.lineNumber()} ${m.message()}")
+                // release builds only log problems, so nothing from a project ends up in the system log
+                if (BuildConfig.DEBUG || m.messageLevel() == ConsoleMessage.MessageLevel.ERROR)
+                    android.util.Log.d("CodeForgeWeb", "${m.sourceId()}:${m.lineNumber()} ${m.message()}")
                 return true
             }
 
@@ -390,10 +405,11 @@ class MainActivity : Activity(), Bridge.Host {
     }
 
     override fun hasAllFiles(): Boolean =
-        if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager()
+        if (Build.VERSION.SDK_INT >= 30) BuildConfig.ALL_FILES_ACCESS && Environment.isExternalStorageManager()
         else checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
 
     override fun requestAllFiles() {
+        if (Build.VERSION.SDK_INT >= 30 && !BuildConfig.ALL_FILES_ACCESS) return   // the Google Play build uses the system folder picker
         runOnUiThread {
             if (Build.VERSION.SDK_INT >= 30) {
                 try {
@@ -409,8 +425,9 @@ class MainActivity : Activity(), Bridge.Host {
 
     override fun setSystemBars(color: Int, lightIcons: Boolean) {
         runOnUiThread {
-            window.statusBarColor = color
-            window.navigationBarColor = color
+            @Suppress("DEPRECATION")
+            if (Build.VERSION.SDK_INT < 35) { window.statusBarColor = color; window.navigationBarColor = color }
+            if (::root.isInitialized) root.setBackgroundColor(color)   // Android 15+: the bars are transparent, this is what shows behind them
             if (Build.VERSION.SDK_INT >= 30) {
                 val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
                 window.insetsController?.setSystemBarsAppearance(if (lightIcons) mask else 0, mask)
@@ -586,6 +603,18 @@ class MainActivity : Activity(), Bridge.Host {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQ_STORAGE && ::web.isInitialized) Bridge.emit("app.resume", JSONObject().put("allFiles", hasAllFiles()))
+    }
+
+    override fun setBackHandling(on: Boolean) { runOnUiThread { back.enabled = on } }
+
+    /** Asked once, at the moment it matters (the first terminal, server or background task), never at the first start. */
+    override fun askNotificationsOnce() {
+        runOnUiThread {
+            val prefs = getSharedPreferences("cf", MODE_PRIVATE)
+            if (prefs.getBoolean("notifAsked", false)) return@runOnUiThread
+            prefs.edit().putBoolean("notifAsked", true).apply()
+            requestNotificationPermission()
+        }
     }
 
     private fun requestNotificationPermission() {

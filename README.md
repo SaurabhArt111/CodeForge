@@ -14,7 +14,7 @@
 [![Kotlin](https://img.shields.io/badge/Kotlin-native%20bridge-7F52FF?logo=kotlin&logoColor=white)](app/src/main/java/dev/codeforge/ide)
 [![Monaco](https://img.shields.io/badge/editor-Monaco-0078d4?logo=visualstudiocode&logoColor=white)](https://microsoft.github.io/monaco-editor/)
 
-[Releases](https://github.com/saurabhart111/codeforge/releases) · [Issues](https://github.com/saurabhart111/codeforge/issues) · [Build guide](BUILD.md) · [Deploy the website](DEPLOY.md)
+[Releases](https://github.com/saurabhart111/codeforge/releases) · [Issues](https://github.com/saurabhart111/codeforge/issues) · [Build guide](BUILD.md) · [Publish on Google Play](PLAY_STORE.md) · [Deploy the website](DEPLOY.md)
 
 <br />
 
@@ -25,13 +25,13 @@
 [Quick start](#quick-start) · [Screenshots](#screenshots) · [What's inside](#whats-inside) · [AI editing](#ai-and-cli-editing) · [Extensions](#vs-code-extensions) · [Web version](#web-version) · [Security](#security-and-storage) · [Limitations](#honest-limitations) · [Layout](#project-layout)
 
 ```sh
-./gradlew assembleDebug
+./gradlew assembleFullDebug
 ```
 
 </div>
 
 > [!IMPORTANT]
-> **Only install CodeForge from this repository.** Download APKs from the [Releases](https://github.com/saurabhart111/codeforge/releases) page or build them yourself from source. CodeForge asks for powerful permissions (all-files access, a terminal, API keys), so do not install copies from other websites, chat groups or mirrors.
+> **Only install CodeForge from this repository.** Download APKs from the [Releases](https://github.com/saurabhart111/codeforge/releases) page or build them yourself from source. CodeForge works with powerful things (your files, a terminal, API keys), so do not install copies from other websites, chat groups or mirrors.
 
 <div align="center">
 <img src="docs/screenshots/desktop.png" alt="CodeForge on a wide screen: explorer, Monaco editor, menu bar" width="880" />
@@ -40,24 +40,27 @@
 ## Screenshots
 
 <div align="center">
+<img src="docs/screenshots/phone-welcome.png" alt="The start page: new project, open a folder, first steps" width="260" />
+&nbsp;&nbsp;
 <img src="docs/screenshots/phone-editor.png" alt="CodeForge editor on a phone" width="260" />
 &nbsp;&nbsp;
-<img src="docs/screenshots/phone-menu.png" alt="The phone menu: project actions, quick access tiles, search" width="260" />
-&nbsp;&nbsp;
-<img src="docs/screenshots/phone-terminal-mode.jpg" alt="Terminal mode: CodeForge as a full-screen terminal" width="260" />
-</div>
+<img src="docs/screenshots/phone-agents.png" alt="The Agents window: an agent asks before it edits a file" width="260" />
 
-*The menu on a phone: the open project with Close / Switch, one-tap access to Storage, Background Tasks, Security, Extensions, AI, Terminal, Search and Settings, a search box for every command, then the usual File / Edit / View menus.*
+<br /><br />
+
+<img src="docs/screenshots/desktop-agents.png" alt="The Agents window on a wide screen: sessions, conversation, changed files" width="880" />
+</div>
 
 ## Quick start
 
 | You want to… | Do this |
 |---|---|
-| **Use it on a phone** | Install the APK from [Releases](https://github.com/saurabhart111/codeforge/releases), open the app, choose **Open Folder** and pick a project (or **New project**, **Clone repo**, **Open ZIP**). |
-| **Build the Android app** | `./gradlew assembleDebug`. See [BUILD.md](BUILD.md) for the SDK, NDK and signing details. |
+| **Use it on a phone** | Install the APK from [Releases](https://github.com/saurabhart111/codeforge/releases), open the app, take the one-minute tour, then choose **New project**, **Open a folder**, **Open a ZIP file** or **Copy from GitHub**. |
+| **Build the Android app** | `./gradlew assembleFullDebug`. See [BUILD.md](BUILD.md) for the SDK, NDK and signing details. |
+| **Publish it on Google Play** | Follow [PLAY_STORE.md](PLAY_STORE.md). Texts, images, checks and build scripts are ready. |
 | **Run it in a browser** | `sh tools/web/build.sh` writes a static PWA to `web-dist/`. Serve it over HTTPS (or `localhost`). See [Web version](#web-version). |
 | **Hack on the UI** | `cd tools/devhost && npm install && sh restart.sh`, then open `http://127.0.0.1:8780`. The dev host emulates the native bridge with plain Node. |
-| **Run the tests** | `node tools/e2e/v86.js` (needs Playwright). More suites live in `tools/e2e/`. |
+| **Run the tests** | `sh tools/e2e/run-all.sh` (needs Playwright). |
 | **Learn the app** | The website's **Guide** page walks through everything with screenshots, including Terminal mode and the Linux systems. |
 
 ## What's inside
@@ -69,9 +72,11 @@
 | **Terminal mode** | Use CodeForge as a **full-screen, Termux-style terminal**: session tabs, a session drawer, extra keys always on screen. Switch back to the full IDE (code + AI + terminal) at any time; sessions keep running in both. |
 | **Run and preview** | Run files by extension, `package.json` scripts, `tasks.json`. A live server with hot reload and an in-app preview (device presets, console). Previews run in a **separate process**, so a heavy page cannot crash the editor. |
 | **Git and GitHub** | Clone, stage, commit, branches, log, diff, pull, push. Sign in with a token or OAuth device flow. Tokens are injected natively and never reach scripts. |
+| **Agents window** | Hand over whole tasks. Several sessions work side by side, each with its own project, permissions, terminals and list of changed files. Ask, Plan or Build mode; approval inside the session; undo per file. |
+| **Help** | A tour, one-time tips, "What is this?" for every button and a list of first steps, drawn as callouts. |
 | **AI assistant** | Chat and an agent mode with file tools, plus Claude Code, Codex, Gemini, Copilot and other CLIs inside the app. Works with OpenAI, Anthropic, Google, OpenRouter, Groq, Mistral, DeepSeek, xAI, Ollama or any OpenAI-compatible endpoint. |
 | **Extensions** | Install from Open VSX or a `.vsix`. Every extension gets a **compatibility report**. See [VS Code extensions](#vs-code-extensions). |
-| **Files and storage** | All-files access, a document provider (the Files app can see your workspace), ZIP open / extract / compress, export to Downloads, a **Storage Manager** that shows what uses space. |
+| **Files and storage** | The system folder picker with "Save back" (or all-files access in the full version), a document provider (the Files app can see your workspace), ZIP open / extract / compress, export to Downloads, a **Storage Manager** that shows what uses space. |
 | **Background tasks** | Downloads, installs, ZIP exports and cleanups run as tasks with progress and notifications, so the editor never blocks. |
 | **Security** | A Security Centre, PIN and biometric lock, API keys in the Android Keystore, privacy cleanup. See [Security and storage](#security-and-storage). |
 | **Crash recorder** | Uncaught Kotlin and JS errors, renderer deaths and out-of-memory kills are saved on the device with a stack, memory state and recent actions. |
@@ -149,7 +154,7 @@ Extension code runs in a sandboxed Worker with a subset of the `vscode` API (com
 - The extension host is a **best-effort subset** of the VS Code API with no Node.js. Language servers, debuggers, notebooks and anything using `child_process` will load but not work. The compatibility report says so before you rely on it.
 - GitHub Copilot's private chat API is not implemented. Use **GitHub Models** with a token, or the **Copilot CLI** helper.
 - The web version keeps files in the browser, and it cannot run a real Linux, Node, server code or the GitHub device flow.
-- Google Play restricts "All files access", so this build targets sideloading.
+- There are two versions. The one for Google Play has no "All files access", no plain `http` to other devices and only Alpine Linux, which is part of the app. The `full` version for sideloading has all of it. See [PLAY_STORE.md](PLAY_STORE.md#two-versions).
 
 ## Project layout
 
@@ -158,7 +163,10 @@ app/src/main/java/dev/codeforge/ide/   Kotlin: bridge, PTY sessions, FS / search
 app/src/main/cpp/                      JNI pty
 app/src/main/assets/www/               the IDE UI (ES modules, vendored libraries in vendor/)
 app/src/main/assets/env/               Linux setup scripts
+app/src/play, app/src/full             what differs between the Google Play and the sideload version
 tools/devhost, tools/e2e               Node dev host and Playwright tests
+tools/release                          upload key, Google Play build and checks, store images
+fastlane/metadata                      texts and images of the Google Play listing
 tools/web                              build script, PWA manifest and service workers for the web version
 website/                               React (Vite) site, Node server (static files, Git CORS proxy)
 docs/screenshots/                      images used in this README

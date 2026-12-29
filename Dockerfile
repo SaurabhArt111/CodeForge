@@ -11,7 +11,9 @@ FROM node:20-alpine
 WORKDIR /srv
 COPY --from=build /site /srv/site
 COPY website/server/index.js /srv/server.js
-ENV SITE_DIR=/srv/site PORT=8080
+RUN mkdir /data && chown node /data
+VOLUME /data
+ENV SITE_DIR=/srv/site PORT=8080 REPORTS_FILE=/data/reports.jsonl
 USER node
 EXPOSE 8080
 HEALTHCHECK CMD wget -qO- http://127.0.0.1:8080/healthz || exit 1

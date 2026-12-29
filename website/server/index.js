@@ -4,6 +4,7 @@
 //   * /site-config.js is generated from environment variables, so you can change the Play Store link etc. without rebuilding
 //   * /proxy/<host>/<path> is a small CORS proxy for Git over HTTPS (github.com, gitlab.com, bitbucket.org only) so that
 //     the web editor can clone and push. It only forwards Git smart-HTTP requests and never stores anything.
+//   * POST /report receives "Report this reply" from the app and appends it to REPORTS_FILE (and REPORT_WEBHOOK, when set).
 //   * /healthz for load balancers.
 // Static hosting works too (see DEPLOY.md); this server is only needed for the proxy and for env-driven configuration.
 import http from "node:http";
@@ -33,7 +34,7 @@ const send = (res, code, body, headers = {}) => { res.writeHead(code, { "X-Conte
 function siteConfig() {
   let base = "window.CF_SITE = window.CF_SITE || {};"; try { base = fs.readFileSync(path.join(ROOT, "site-config.js"), "utf8"); } catch {}
   const o = {};
-  const map = { playStoreUrl: "PLAY_STORE_URL", apkUrl: "APK_URL", githubUrl: "GITHUB_URL", contactEmail: "CONTACT_EMAIL", version: "APP_VERSION" };
+  const map = { playStoreUrl: "PLAY_STORE_URL", apkUrl: "APK_URL", githubUrl: "GITHUB_URL", contactEmail: "CONTACT_EMAIL", developerName: "DEVELOPER_NAME", version: "APP_VERSION" };
   for (const [k, e] of Object.entries(map)) if (env[e]) o[k] = env[e];
   if (PROXY_ON && env.PROXY_URL !== "") o.proxy = env.PROXY_URL || "/proxy";
   return base + "\nObject.assign(window.CF_SITE, " + JSON.stringify(o) + ");\n";
@@ -42,7 +43,7 @@ function siteConfig() {
 // ---- /api/info: what the download page needs, for scripts and monitoring
 function info() {
   let apk = null; try { const j = JSON.parse(fs.readFileSync(path.join(ROOT, "downloads", "apk.json"), "utf8")); if (j.file) apk = { ...j, url: "/downloads/" + j.file }; } catch {}
-  return { name: "CodeForge", version: env.APP_VERSION || "8.6.0", apk, playStoreUrl: env.PLAY_STORE_URL || null, proxy: PROXY_ON ? "/proxy" : null };
+  return { name: "CodeForge", version: env.APP_VERSION || "9.0.0", apk, playStoreUrl: env.PLAY_STORE_URL || null, proxy: PROXY_ON ? "/proxy" : null };
 }
 
 // ---- static files ---------------------------------------------------------------------------------------------------
@@ -62,7 +63,7 @@ function serveStatic(req, res, pathname) {
     // client-side routes (/download, /code, /privacy …) load the React app; anything with a file extension, or under /app/, is a real 404
     const isRoute = !path.extname(pathname) && !pathname.startsWith("/app/") && !pathname.startsWith("/downloads/") && !pathname.startsWith("/code-data/");
     let page = null; try { page = fs.readFileSync(path.join(ROOT, "index.html")); } catch {}
-    const known = ["/download", "/download/", "/code", "/code/", "/privacy", "/privacy/"].includes(pathname);
+    const known = ["/download", "/code", "/privacy", "/features", "/guide", "/docs", "/updates", "/blog", "/about"].includes(pathname.replace(/\/$/, ""));
     if (isRoute && page) return send(res, known ? 200 : 404, req.method === "HEAD" ? "" : page, { "Content-Type": TYPES[".html"], "Cache-Control": "no-cache" });
     return send(res, 404, req.method === "HEAD" ? "" : "Not found", { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-cache" });
   }
@@ -123,12 +124,27 @@ function proxy(req, res, pathname, search) {
   req.pipe(up);
 }
 
+// ---- AI reports from the app ------------------------------------------------------------------------------------------
+const REPORTS = path.resolve(env.REPORTS_FILE || path.join(__dirname, "..", "reports.jsonl")), REPORT_FIELDS = { reason: 40, note: 1000, reply: 4000, model: 120, app: 60 };
+function report(req, res) {
+  const ip = req.socket.remoteAddress, n = (hits.get("r" + ip) || 0) + 1; hits.set("r" + ip, n); if (n > 10) return send(res, 429, "Too many reports");
+  let body = ""; req.on("data", (c) => { body += c; if (body.length > 20000) req.destroy(); });
+  req.on("end", () => {
+    const form = new URLSearchParams(body); if (form.get("form-name") !== "ai-report" || !form.get("reason")) return send(res, 400, "Bad request");
+    const r = { at: new Date().toISOString() }; for (const [k, max] of Object.entries(REPORT_FIELDS)) r[k] = (form.get(k) || "").slice(0, max);
+    try { fs.appendFileSync(REPORTS, JSON.stringify(r) + "\n"); } catch (e) { console.error("report", e.message); return send(res, 500, "Could not save the report"); }
+    if (env.REPORT_WEBHOOK) { const text = `CodeForge AI report: ${r.reason}\nModel: ${r.model}\nApp: ${r.app}\nNote: ${r.note || "-"}\n\n${r.reply.slice(0, 1500)}`; fetch(env.REPORT_WEBHOOK, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, content: text.slice(0, 1900) }) }).catch((e) => console.error("webhook", e.message)); }
+    send(res, 200, "Thank you");
+  });
+}
+
 // ---- router -----------------------------------------------------------------------------------------------------------
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, "http://x"), pathname = u.pathname;
   try {
     if (pathname === "/healthz") return send(res, 200, "ok", { "Content-Type": "text/plain" });
     if (pathname.startsWith("/proxy/") || pathname === "/proxy") return PROXY_ON ? proxy(req, res, pathname, u.search) : send(res, 404, "Proxy disabled");
+    if (pathname === "/report" && req.method === "POST") return report(req, res);
     if (req.method !== "GET" && req.method !== "HEAD") return send(res, 405, "Method not allowed", { Allow: "GET, HEAD" });
     if (pathname === "/api/info") return send(res, 200, JSON.stringify(info()), { "Content-Type": TYPES[".json"], "Cache-Control": "no-cache" });
     if (pathname === "/site-config.js") return send(res, 200, siteConfig(), { "Content-Type": TYPES[".js"], "Cache-Control": "no-cache" });

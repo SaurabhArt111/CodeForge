@@ -19,6 +19,8 @@ export const PRESETS = [
 ];
 
 export const status = () => A.N.env.status();
+/** The Google Play build carries Alpine inside the app and offers no other system. */
+const packaged = () => A.info?.()?.features?.remoteLinux === false;
 
 export async function ensureInstalled({ ask = true } = {}) {
   const s = await status();
@@ -33,8 +35,8 @@ export async function wizard() {
   if (!s.supported) return A.modal({ title: "Linux environment", body: `This device architecture (${(await A.info()?.abi) || s.arch || "unknown"}) is not supported by the bundled proot. You can still use the Android shell (sh/toybox).`, buttons: [{ label: "OK", primary: true }] });
   const checks = PRESETS.map((p) => ({ ...p, el: h("input", { type: "checkbox", checked: p.on }) }));
   const body = h("div",
-    h("p.modal-text", s.installed ? `${s.name || "Linux"} is installed. Choose packages to install or refresh.` : `Install a real Linux userland (${s.name || "Alpine Linux"}, ${s.distro && s.distro !== "alpine" ? "~30 MB" : "~4 MB"} + packages) so the terminal can run node, npm, python, git and more.`),
-    h("p.modal-detail", "Linux system: ", h("b", s.name || "Alpine Linux"), " · ", h("a", { href: "#", onclick: (e) => { e.preventDefault(); document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); setTimeout(() => distroPicker(), 150); } }, "choose Alpine, Debian or Ubuntu")),
+    h("p.modal-text", s.installed ? `${s.name || "Linux"} is installed. Choose packages to install or refresh.` : `Install a real Linux userland (${s.name || "Alpine Linux"}, ${packaged() ? "included in the app" : s.distro && s.distro !== "alpine" ? "~30 MB" : "~4 MB"}, plus the packages you choose) so the terminal can run node, npm, python, git and more.`),
+    packaged() ? null : h("p.modal-detail", "Linux system: ", h("b", s.name || "Alpine Linux"), " · ", h("a", { href: "#", onclick: (e) => { e.preventDefault(); document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); setTimeout(() => distroPicker(), 150); } }, "choose Alpine, Debian or Ubuntu")),
     h("div", { style: { display: "grid", gap: "8px", margin: "8px 0" } }, ...checks.map((c) => h("label", { style: { display: "flex", gap: "10px", alignItems: "center", cursor: "pointer" } }, c.el, h("span", c.label, c.note ? h("span.muted", { style: { marginLeft: "8px", fontSize: "calc(11px * var(--fz))" } }, c.note) : null)))),
     h("p.modal-detail", "Needs an internet connection. Files live in the app's private storage; your projects stay in the workspace and are visible in the terminal at ~/ (the workspace folder)."));
   const r = await A.modal({ title: s.installed ? "Update Linux packages" : "Set up Linux environment", body, width: 520, buttons: [{ label: "Cancel", value: undefined }, { label: s.installed ? "Install packages" : "Install", primary: true, value: "go" }] });
@@ -93,7 +95,7 @@ export async function distroPicker() {
   const list = s.distros || [{ id: "alpine", name: "Alpine Linux", pm: "apk", size: "~4 MB", installed: s.installed, active: true }];
   let choice;
   const rows = list.map((d) => h("div.distro" + (d.active ? ".on" : ""),
-    h("div.distro-top", h("b", d.name), d.active && d.installed ? h("span.distro-tag.on", "in use") : d.installed ? h("span.distro-tag", "installed") : h("span.distro-tag.off", d.size + " download")),
+    h("div.distro-top", h("b", d.name), d.active && d.installed ? h("span.distro-tag.on", "in use") : d.installed ? h("span.distro-tag", "installed") : h("span.distro-tag.off", packaged() ? "included" : d.size + " download")),
     h("div.muted.distro-info", DISTRO_INFO[d.id] || ""),
     h("div.distro-meta", d.installed ? `${d.version || ""} · packages: ${d.pm}${d.setupDone ? "" : " · setup not finished"}` : `packages: ${d.pm}`),
     h("div.distro-acts",
@@ -103,7 +105,7 @@ export async function distroPicker() {
       d.installed ? h("button.btn.small.danger", { onclick: () => done({ act: "remove", id: d.id }) }, "Remove") : null)));
   let done;
   const p = A.modal({ title: "Linux system", width: 560, className: "distro-modal",
-    body: h("div", h("p.modal-text", "Choose the Linux your terminals run. You can install several and switch at any time; they all share your workspace at ~. Install anything with “pkg install <name>”."), h("div.distros", ...rows)),
+    body: h("div", h("p.modal-text", packaged() ? "Your terminals can run a small Linux. It is part of the app; add tools with “pkg install <name>”." : "Choose the Linux your terminals run. You can install several and switch at any time; they all share your workspace at ~. Install anything with “pkg install <name>”."), h("div.distros", ...rows)),
     buttons: [{ label: "Close", value: undefined }],
     onOpen: ({ close }) => { done = (v) => { choice = v; close(v); }; } });
   const r = await p; choice = choice || r;

@@ -74,7 +74,8 @@ export const N = {
     exit: () => c("sys.exit"), moveToBack: () => c("sys.moveToBack"), setSecure: (on) => c("sys.setSecure", !!on),
     /** Starts the whole app again (new process on Android, page reload elsewhere). */
     restart: () => c("sys.restart"), openDownloads: () => c("sys.openDownloads"),
-    notifyStatus: () => c("sys.notifyStatus"), requestNotify: () => c("sys.requestNotify"), openAppSettings: () => c("sys.openAppSettings"),
+    notifyStatus: () => c("sys.notifyStatus"), requestNotify: () => c("sys.requestNotify"), askNotifyOnce: () => c("sys.askNotifyOnce"), setBack: (on) => c("sys.setBack", !!on),
+    syncTree: (src, uri, exclude, since) => c("sys.syncTree", src, uri, exclude || [], since || 0), openAppSettings: () => c("sys.openAppSettings"),
   },
   /** Background tasks: native keeps the process alive and shows a progress notification for each one. */
   jobs: {

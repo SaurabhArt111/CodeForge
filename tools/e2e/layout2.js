@@ -2,7 +2,7 @@
 // terminal height survives viewport shrink/restore (soft keyboard), device font defaults, split without recursion.
 const { launch } = require("./lib"); const fs = require("fs");
 let fails = 0; const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) fails++; };
-for (const f of ["state.json", "settings.json"]) fs.rmSync("/tmp/cf-dev/cf/" + f, { force: true });
+for (const f of ["state.json", "settings.json"]) fs.rmSync("/tmp/cf-dev/cf/" + f, { force: true }); fs.writeFileSync("/tmp/cf-dev/cf/settings.json", '{"ui.tips":false}');
 (async () => {
   for (const mobile of [false, true]) {
     const tag = mobile ? "[phone] " : "[desktop] ";
@@ -103,7 +103,7 @@ for (const f of ["state.json", "settings.json"]) fs.rmSync("/tmp/cf-dev/cf/" + f
     const bad = logs.filter((l) => !/favicon|iframe|UNKNOWN touch|ERR_|net::|Failed to load resource/i.test(l));
     ok(!bad.length, tag + "no console errors" + (bad.length ? " " + JSON.stringify(bad.slice(0, 3)) : ""));
     await browser.close();
-    for (const f of ["state.json", "settings.json"]) fs.rmSync("/tmp/cf-dev/cf/" + f, { force: true });
+    for (const f of ["state.json", "settings.json"]) fs.rmSync("/tmp/cf-dev/cf/" + f, { force: true }); fs.writeFileSync("/tmp/cf-dev/cf/settings.json", '{"ui.tips":false}');
   }
   console.log(fails ? fails + " FAILED" : "ALL PASSED"); process.exit(fails ? 1 : 0);
 })();

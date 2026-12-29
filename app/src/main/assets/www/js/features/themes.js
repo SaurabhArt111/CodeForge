@@ -106,10 +106,12 @@ function defineMonaco(t) {
   monaco.editor.setTheme("cf-current");
 }
 
+let applying = 0;
 export async function apply(id) {
   let t = registry.get(id) || registry.get("Dark Modern") || [...registry.values()][0];
   if (!t) return;
-  const json = await t.load();
+  const turn = ++applying, json = await t.load();
+  if (turn !== applying) return;   // another theme was chosen while this one was loading: the last choice wins
   const uiTheme = t.uiTheme || (json.type === "light" ? "vs" : "vs-dark");
   const type = uiTheme === "vs" ? "light" : uiTheme.startsWith("hc") ? (uiTheme === "hc-light" ? "light" : "hc") : "dark";
   const pal = { ...(type === "light" ? LIGHT : DARK) };

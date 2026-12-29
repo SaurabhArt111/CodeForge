@@ -4,7 +4,7 @@ const { launch } = require("./lib"); const fs = require("fs"); const http = requ
 let fails = 0; const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) fails++; };
 const PROJ = "/tmp/cf-dev/home/ai2"; fs.rmSync(PROJ, { recursive: true, force: true }); fs.mkdirSync(PROJ + "/src", { recursive: true });
 fs.writeFileSync(PROJ + "/AGENTS.md", "Always answer in haiku. RULE-MARKER-42\n"); fs.writeFileSync(PROJ + "/src/app.test.js", "test()\n"); fs.writeFileSync(PROJ + "/src/util.js", "let x = ;\n"); fs.writeFileSync(PROJ + "/notes.txt", "n\n");
-const CF = "/home/claude/work/android/CodeForge/app/src/main/assets/env/cf.sh";
+const CF = require("path").join(__dirname, "../../app/src/main/assets/env/cf.sh");
 
 const reqs = []; let busyOnce = true;
 const ev = (res, name, data) => res.write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);

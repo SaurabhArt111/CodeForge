@@ -17,7 +17,7 @@ fs.rmSync("/tmp/cf-dev/home/ai", { recursive: true, force: true }); fs.mkdirSync
   const r = await page.evaluate(async () => { const t = await import("/js/features/themes.js"); const ic = await import("/js/features/icons.js"); const ed = await import("/js/ui/editor.js");
     return { theme: t.list().some((x) => x.label === "Mock Midnight"), icon: ic.list().some((x) => x.id === "acme.mock-theme:mockicons"), lang: ed.monaco.languages.getLanguages().some((l) => l.id === "mocklang") }; });
   ok(r.theme && r.icon && r.lang, "theme + icon theme + language registered " + JSON.stringify(r));
-  await page.evaluate(async () => { const { settings } = await import("/js/core/settings.js"); settings.set("ui.theme", "Mock Midnight"); });
+  await page.evaluate(async () => { const { settings } = await import("/js/core/settings.js"); settings.set("ui.theme", "Mock Midnight"); settings.set("ui.appearance", "theme"); });
   await page.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue("--bg").trim().toLowerCase() === "#101830", null, { timeout: 5000 }).then(() => ok(true, "installed theme applied to UI")).catch(async () => ok(false, "installed theme applied: " + (await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--bg")))));
   ok(fs.existsSync("/tmp/cf-dev/cf/extensions/acme.mock-theme-1.2.3/extension/package.json"), "extension files on disk");
   // snippet from extension
@@ -43,6 +43,7 @@ fs.rmSync("/tmp/cf-dev/home/ai", { recursive: true, force: true }); fs.mkdirSync
   await page.evaluate(async () => { const { N } = await import("/js/core/bridge.js"); const { settings } = await import("/js/core/settings.js"); await N.secret.set("ai.anthropic", "sk-ant-test"); await N.secret.set("ai.custom", "sk-custom"); settings.set("ai.provider", "anthropic"); settings.set("ai.model", "claude-test"); });
   // point anthropic base at mock by patching provider table
   await page.evaluate(async () => { const ai = await import("/js/features/ai.js"); ai.PROVIDERS.anthropic.base = "http://127.0.0.1:8790"; });
+  if (await page.locator(".modal-wrap").count()) { console.log("INFO dialog: " + (await page.textContent(".modal-wrap")).slice(0, 200)); await page.keyboard.press("Escape"); await page.waitForTimeout(300); }
   await page.click('.ab-btn[data-view="ai"]');
   await page.fill("#view-ai textarea", "say hi"); await page.keyboard.press("Enter");
   await page.waitForSelector(".ai-msg.assistant .ai-md:has-text('from Claude mock')", { timeout: 15000 }); ok(true, "streamed anthropic reply rendered");

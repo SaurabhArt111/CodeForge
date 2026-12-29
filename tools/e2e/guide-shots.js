@@ -19,7 +19,7 @@ async function session(theme, { mobile }) {
   require("child_process").execSync("sh " + path.join(__dirname, "../devhost/restart.sh"));   // fresh dev host: no terminals left from the last run
   await new Promise((r) => setTimeout(r, 1500));
   for (const f of ["state.json", "settings.json", "lock.json"]) fs.rmSync(ROOT + "/cf/" + f, { force: true });
-  fs.writeFileSync(ROOT + "/cf/settings.json", JSON.stringify({ "ui.appearance": theme, "ai.provider": "anthropic" }));
+  fs.writeFileSync(ROOT + "/cf/settings.json", JSON.stringify({ "ui.appearance": theme, "ui.tips": false, "ai.provider": "anthropic" }));
   const browser = await chromium.launch();
   const ctx = await browser.newContext(mobile ? { viewport: { width: 400, height: 820 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, colorScheme: theme } : { viewport: { width: 1280, height: 780 }, deviceScaleFactor: 1, colorScheme: theme });
   const page = await ctx.newPage();

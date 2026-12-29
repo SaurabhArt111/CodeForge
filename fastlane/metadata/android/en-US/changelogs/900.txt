@@ -1,0 +1,6 @@
+• Agents window: hand over whole tasks, approve each change, undo with one tap
+• A tour, tips and "What is this?" for beginners
+• A new start page with first steps
+• Save changes back to the folder you imported from
+• Report an AI reply from inside the app
+• Better keyboard and Back behaviour on Android 16

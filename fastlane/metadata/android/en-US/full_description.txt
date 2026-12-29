@@ -1,0 +1,46 @@
+CodeForge is a code editor and development environment for phones and tablets. Write a page, see it run, use a real terminal and let an AI agent do the boring parts, all on your Android device. No account needed.
+
+NEW TO CODING?
+• A one-minute tour shows you around
+• Pick "Web page", change a word, tap ▶ and see your page
+• "What is this?" explains any button you tap
+• A short list of first steps takes you further
+
+EDITOR
+• Built on Monaco, the open-source editor behind VS Code
+• Completions, multiple cursors, split view, search and replace in all files
+• HTML, CSS, JavaScript, TypeScript, Python, C, Java, Kotlin, Go, Rust, PHP and many more
+• An extra row of keys for the characters phone keyboards hide
+• Themes, icon themes, snippets and web extensions from the open registry Open VSX
+
+PREVIEW
+• Live server that updates while you type
+• Console and device sizes
+• Run scripts from package.json
+
+LINUX TERMINAL
+• Alpine Linux without root, set up on your device
+• Work with Node, npm, Python, Git and compilers
+• Several sessions, touch scrolling, extra keys
+• Terminals and servers you started keep running in the background, with a notification to stop them
+
+AGENTS WINDOW
+• Describe a task; an agent plans it, edits files and runs commands
+• It asks before every change until you decide otherwise
+• Work on several tasks at the same time
+• See every changed file and undo with one tap
+• Report a bad answer from inside the app
+AI features need your own API key from a service such as Anthropic, OpenAI or Google. The service may charge you. Everything else works without a key.
+
+GIT AND GITHUB
+• Clone, commit, branch, pull and push
+• Compare changes side by side
+
+YOUR WORK STAYS YOURS
+• Projects are stored on your device
+• No ads and no analytics
+• API keys are encrypted with the Android Keystore
+• Lock the app with a PIN or your fingerprint
+• Open and save folders with the system folder picker
+
+CodeForge is open source under the MIT license. It is an independent project and is not affiliated with or endorsed by Microsoft, Google, Anthropic, OpenAI or GitHub. Names belong to their owners.

@@ -80,6 +80,10 @@ object Bridge {
         fun notificationsEnabled(): Boolean
         /** Asks for the notification permission (Android 13+), or opens the app's notification settings when it was refused before. */
         fun requestNotifications()
+        /** Asks for the notification permission the first time it is useful; does nothing afterwards. */
+        fun askNotificationsOnce()
+        /** true while the page has something the Back button should close (a dialog, a sheet, unsaved files …). */
+        fun setBackHandling(on: Boolean)
         /** Opens the system settings page of this app (permissions, storage, battery). */
         fun openAppSettings()
     }
@@ -222,11 +226,14 @@ object Bridge {
         "sys.importTree" -> importTree(a.str(0), a.str(1))
         "sys.exportFile" -> { Saf.exportFile(File(a.str(0)), Uri.parse(a.str(1))); true }
         "sys.exportTree" -> exportTree(a.str(0), a.str(1), a.optJSONArray(2)?.let { ar -> (0 until ar.length()).map { ar.getString(it) } } ?: emptyList())
+        "sys.syncTree" -> syncTree(a.str(0), a.str(1), a.optJSONArray(2)?.let { ar -> (0 until ar.length()).map { ar.getString(it) } } ?: emptyList(), a.optLong(3, 0))
         "sys.moveToBack" -> { host?.moveToBack(); true }
         "sys.exit" -> { SessionManager.killAll(); LiveServers.stopAll(); host?.finishApp(); true }
         "sys.restart" -> { host?.restartApp(); true }
         "sys.openDownloads" -> { host?.openDownloads(); true }
         "sys.notifyStatus" -> host?.notificationsEnabled() ?: false
+        "sys.askNotifyOnce" -> { host?.askNotificationsOnce(); true }
+        "sys.setBack" -> { host?.setBackHandling(a.optBoolean(0, false)); true }
         "sys.requestNotify" -> { host?.requestNotifications(); true }
         "sys.openAppSettings" -> { host?.openAppSettings(); true }
 
@@ -429,7 +436,9 @@ object Bridge {
             .put("device", "${Build.MANUFACTURER} ${Build.MODEL}")
             .put("githubClientId", BuildConfig.GITHUB_CLIENT_ID)
             .put("allFiles", hasAllFiles())
-            .put("features", JSONObject().put("isolatedPreview", true).put("crashRecorder", true).put("termFlow", true).put("jobs", true).put("storage", true).put("downloads", true))
+            .put("features", JSONObject().put("isolatedPreview", true).put("crashRecorder", true).put("termFlow", true).put("jobs", true).put("storage", true).put("downloads", true)
+                .put("allFiles", BuildConfig.ALL_FILES_ACCESS || Build.VERSION.SDK_INT < 30).put("remoteLinux", BuildConfig.REMOTE_LINUX).put("lanHttp", BuildConfig.ALLOW_CLEARTEXT).put("syncBack", true))
+            .put("channel", BuildConfig.CHANNEL).put("site", BuildConfig.SITE_URL)
             .put("paths", JSONObject()
                 .put("home", Paths.home.path).put("files", Paths.files.path).put("data", Paths.data.path)
                 .put("env", Paths.env.path).put("rootfs", Paths.rootfs.path).put("native", Paths.nativeDir.path)
@@ -449,7 +458,7 @@ object Bridge {
         .put("supported", LinuxEnv.arch() != null)
         .put("distro", LinuxEnv.active).put("name", LinuxEnv.distro(LinuxEnv.active).name).put("pm", LinuxEnv.distro(LinuxEnv.active).pm)
         .put("distros", JSONArray().also { arr ->
-            for (d in LinuxEnv.DISTROS) arr.put(JSONObject().put("id", d.id).put("name", d.name).put("pm", d.pm).put("size", d.size)
+            for (d in LinuxEnv.available()) arr.put(JSONObject().put("id", d.id).put("name", d.name).put("pm", d.pm).put("size", d.size)
                 .put("installed", LinuxEnv.installed(d.id)).put("version", LinuxEnv.version(d.id) ?: JSONObject.NULL)
                 .put("active", d.id == LinuxEnv.active).put("setupDone", LinuxEnv.setupDone(d.id)))
         })
@@ -531,6 +540,12 @@ object Bridge {
     private fun importTree(uriStr: String, destPath: String): JSONObject {
         val n = Saf.importTree(Uri.parse(uriStr), File(destPath)) { c -> emit("archive.progress", JSONObject().put("count", c)) }
         return JSONObject().put("count", n).put("path", destPath)
+    }
+
+    /** Writes what changed in an imported folder back to the folder it came from (nothing is deleted there). */
+    private fun syncTree(src: String, uriStr: String, exclude: List<String>, since: Long): JSONObject {
+        val n = Saf.syncTree(File(src), Uri.parse(uriStr), exclude, since) { c -> emit("archive.progress", JSONObject().put("count", c)) }
+        return JSONObject().put("count", n)
     }
 
     private fun exportTree(srcDir: String, treeUri: String, exclude: List<String> = emptyList()): JSONObject {

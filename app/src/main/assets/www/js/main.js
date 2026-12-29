@@ -38,6 +38,8 @@ import * as seccenter from "./ui/securitycenter.js";
 import * as exporter from "./ui/exporter.js";
 import * as projectops from "./ui/projectops.js";
 import * as webrun from "./ui/webrun.js";
+import * as guide from "./ui/guide.js";
+import * as backstate from "./ui/backstate.js";
 
 crash.install();   // JS errors + breadcrumbs go to the crash recorder from the very first line
 
@@ -57,7 +59,7 @@ async function loadFeature(name) {
 const feat = async (name) => { const f = await loadFeature(name); if (!f) throw new Error(`Feature “${name}” is not available`); return f; };
 
 // shared API handed to feature modules
-export const api = { output, N, settings, bus, ws, ed, term, panel, explorer, cmd, status, themes, icons, of, toast, toastError, modal, prompt, confirm, busy, quickPick, contextMenu, feat, showView: (v, o) => showView(v, o), openFolder, info: () => info, refreshExplorer: () => explorer.refresh(), registerView: (name, fn) => views.set(name, fn) };
+export const api = { output, N, settings, bus, ws, ed, term, panel, explorer, cmd, status, themes, icons, of, toast, toastError, modal, prompt, confirm, busy, quickPick, contextMenu, longPress, touch: isTouch(), feat, showView: (v, o) => showView(v, o), openFolder, info: () => info, refreshExplorer: () => explorer.refresh(), registerView: (name, fn) => views.set(name, fn) };
 const views = new Map();
 
 window.addEventListener("error", (e) => { console.error(e.error || e.message); });
@@ -89,6 +91,7 @@ async function boot() {
     // keep the splash on screen long enough for its animation to play, then fade it out
     setTimeout(() => storage.autoClean().catch(() => {}), 8000);   // optional: clear temp files / caches once the app is up (Settings → Storage)
     setTimeout(() => $("#boot").classList.add("done"), Math.max(0, 900 - performance.now()));
+    guide.init({ run: (id) => cmd.run(id), on: (e, fn) => panel.panelEvents.on(e, fn), onActive: (fn) => ed.editorEvents.on("active", fn), closeAll: () => { closeDrawer(); features.agents?.close?.(); if (isMobile()) panel.hide(); } });
     // restore last project
     const last = settings.state.lastWorkspace;
     if (last && (await N.fs.exists(last))) { await openFolder(last, { restore: true }); }
@@ -97,8 +100,10 @@ async function boot() {
     if (!last && !termmode.isOn()) showWelcome();
     await handleIntent(await N.sys.takeIntent().catch(() => null));
     // heavier optional features after first paint
-    await Promise.all(["env", "live", "git", "github", "run", "extensions", "plugins", "ai", "snippets", "format", "markdown"].map(loadFeature));
+    await Promise.all(["env", "live", "git", "github", "run", "extensions", "plugins", "ai", "agents", "snippets", "format", "markdown"].map(loadFeature));
     window.__cfReady = true;
+    if (!last) guide.offerTour();
+    backstate.init({ canBack, native: bridgeMode === "android" && info.sdk >= 33 });
     lazy.idle(() => lazy.xterm().catch(() => {}), 4000);   // so the first terminal opens instantly
     crash.crumb("boot complete");
     crashes.startupCheck();   // "CodeForge stopped last time" notice (does not block anything)
@@ -153,11 +158,15 @@ function layout() {
   $("#title").addEventListener("click", () => cmd.palette());
   $("#btn-term").addEventListener("click", () => panel.toggle("terminal"));
   $("#btn-ai").addEventListener("click", () => showView("ai", { toggle: true }));
+  $("#btn-agents").addEventListener("click", () => cmd.run("agents.open"));
   $("#btn-run").addEventListener("click", (e) => runMenu(e.clientX, e.clientY));
   const undoBtn = $("#btn-undo"), redoBtn = $("#btn-redo");
   const syncUR = () => { const s = ed.undoState(); undoBtn.classList.toggle("dim", !s.undo); redoBtn.classList.toggle("dim", !s.redo); };
   undoBtn.addEventListener("click", () => { ed.undo(); syncUR(); }); redoBtn.addEventListener("click", () => { ed.redo(); syncUR(); });
   for (const ev of ["content", "active", "saved"]) ed.editorEvents.on(ev, syncUR);
+  ed.editorEvents.on("content", () => { if (ed.dirtyDocs().length) bus.emit("content:user"); });
+  const noFile = () => { const t = ed.activeTab(); document.body.classList.toggle("no-file", t?.kind !== "file"); if (t?.path && /\.html?$/i.test(t.path)) guide.tip("runPage", 2500); };
+  ed.editorEvents.on("active", noFile); noFile();
   syncUR();
   $("#btn-account").addEventListener("click", (e) => accountMenu(e.clientX, e.clientY));
   $("#ab-account").addEventListener("click", (e) => accountMenu(e.clientX, e.clientY));
@@ -177,6 +186,7 @@ function layout() {
     if (n === "explorer" || n === "search") { $("#sidebar").classList.contains("open") && currentView === n ? closeDrawer() : showView(n); }
     else if (n === "editor") { closeDrawer(); panel.hide(); ed.activeEditor()?.focus(); }
     else if (n === "terminal") { closeDrawer(); panel.toggle("terminal"); }
+    else if (n === "agents") { closeDrawer(); cmd.run("agents.open"); }
     else if (n === "more") moreMenu(e.clientX || innerWidth - 40, (e.clientY || innerHeight) - 8);
   }));
   const apply = () => document.body.classList.toggle("mobile", isMobile());
@@ -189,12 +199,14 @@ function layout() {
   icons.iconEvents.on("registry", () => { const want = settings.get("ui.iconTheme"); if (icons.activeId() !== want && icons.list().some((t) => t.id === want)) icons.use(want); });
   settings.on("change:ui.iconTheme", (v) => icons.use(v));
   // title
-  const upd = () => { const t = ed.activeTab(); $("#title-text").textContent = [t?.title, ws.name].filter(Boolean).join(" , ") || "CodeForge"; document.title = $("#title-text").textContent + " , CodeForge"; };
+  const upd = () => { const t = ed.activeTab(); const f = t?.kind === "file" ? t.title : ""; $("#title-text").textContent = f || ws.name || "Search"; $("#title").classList.toggle("dimmed", !f && !ws.name); document.title = [t?.title, ws.name, "CodeForge"].filter(Boolean).join(" – "); };
   ed.editorEvents.on("active", upd); ws.on("root", upd); bus.on("dirty", upd);
   webrun.init({ serveDir: async (dir) => (await feat("live")).serve(dir) });   // web version: offer to run a detected Node / Vite / React project
   // android back button: close whatever is open on top; with nothing left to close the app goes to the recents list - but never with unsaved work
   window.__cfBack = () => {
+    if (guide.handleBack()) return true;
     if (document.querySelector(".modal-wrap,.qp-wrap,.ctx")) { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); document.querySelector(".ctx-back")?.click(); return true; }
+    if (features.agents?.handleBack?.()) return true;
     if (termmode.handleBack()) return true;
     if (termmode.isOn()) return ed.dirtyDocs().length ? (leaveApp(), true) : false;
     if ($("#sidebar").classList.contains("open")) { closeDrawer(); return true; }
@@ -206,6 +218,10 @@ function layout() {
   };
 }
 
+/** Would the Back button close something right now? Mirrors __cfBack without doing it; Android 13+ needs to know beforehand (see ui/backstate.js). */
+const canBack = () => guide.canBack() || !!document.querySelector(".modal-wrap,.qp-wrap,.ctx") || !!features.agents?.isOn?.() || termmode.isOn()
+  || $("#sidebar").classList.contains("open") || panel.isOpen() || keyboard.isOpen() || ed.dirtyDocs().length > 0;
+
 /** Leave to the recents list; with unsaved files ask first (save & leave / leave anyway / stay). */
 export async function leaveApp({ quit = false } = {}) {
   const go = () => (quit ? N.sys.exit() : N.sys.moveToBack());
@@ -213,7 +229,7 @@ export async function leaveApp({ quit = false } = {}) {
   if (!dirty.length) return go();
   const names = dirty.map((d) => d.name);
   const v = await modal({
-    title: quit ? "Unsaved changes , quit?" : "Unsaved changes", width: 440,
+    title: quit ? "Unsaved changes. Quit?" : "Unsaved changes", width: 440,
     body: h("div", h("p.modal-text", `${names.length === 1 ? "1 file has" : names.length + " files have"} changes that are not saved:`),
       h("ul.exit-list", ...names.slice(0, 8).map((n) => h("li", n)), names.length > 8 ? h("li.muted", `…and ${names.length - 8} more`) : null)),
     buttons: [{ label: "Stay", value: "stay" }, { label: quit ? "Quit without saving" : "Leave without saving", danger: true, value: "leave" }, { label: quit ? "Save all & quit" : "Save all & leave", primary: true, value: "save" }],
@@ -280,12 +296,13 @@ const handlers = {
   closeFolder,
   deleteProject: async (p) => { const ok = await projectops.deleteProject(p || ws.root, { closeCurrent: closeFolder }); if (ok && !ws.root) { /* closeFolder already showed the welcome screen */ } return ok; },
   openTerminalAt: (dir) => term.create({ cwd: dir }),
-  liveServe: async (dir) => (await feat("live")).serve(dir),
-  livePreview: async (file) => (await feat("live")).previewFile(file),
+  liveServe: async (dir) => { bus.emit("run:started"); return (await feat("live")).serve(dir); },
+  livePreview: async (file) => { bus.emit("run:started"); return (await feat("live")).previewFile(file); },
   livePreviewInline: async (file) => (await feat("live")).previewFile(file, { inline: true }),
   livePreviewWindow: async (file) => { const l = await feat("live"); const r = await l.previewFile(file, { inline: false }); return r; },
   markdownPreview: async (file) => (await feat("markdown")).preview(file),
-  runFile: async (file) => (await feat("run")).runFile(file),
+  runFile: async (file) => { bus.emit("run:started"); return (await feat("run")).runFile(file); },
+  saveBack: () => of.saveBack(ws.root),
   openArchiveAsProject: async (z) => { const d = await of.openZipAsProject(z); if (d) openFolder(d); },
   exportFile: (p) => of.exportFileToDevice(p),
 };
@@ -346,6 +363,10 @@ function wireEvents() {
   bus.on("workspace:opened", (p) => crash.crumb("workspace " + P.base(p)));
   ed.editorEvents.on("active", () => { const t = ed.activeTab(); if (t?.path) crash.crumb("file " + P.base(t.path)); });
   bus.on("panel", (n) => crash.crumb("panel " + n));
+  // projects that are a copy of a folder on this device (Google Play build): one tap in the status bar copies the changes back
+  const linkItem = () => { const l = ws.root && settings.state.linked?.[ws.root]; if (l) status.item("savedback", { side: "left", priority: 3, ic: "cloud-upload", text: "Save back", title: `Copy your changes to “${l.name}”`, onClick: () => of.saveBack(ws.root) }); else status.remove("savedback"); if (l) guide.tip("imported", 2500); };
+  bus.on("workspace:opened", linkItem); ws.on("root", linkItem); bus.on("linked", linkItem);
+  panel.panelEvents.on("show", async (n) => { if (n !== "terminal") return; guide.mark("terminal"); N.sys.askNotifyOnce?.().catch(() => {}); const st = await N.env.status().catch(() => null); if (st && st.supported && !st.installed && N.mode() !== "web") guide.tip("linux", 2500); });
 }
 
 // ---------------------------------------------------------------------------------------------- menus
@@ -365,15 +386,17 @@ function settingsMenu(x, y) {
     { label: "Settings", icon: "settings-gear", run: sv.open }, { label: "Color Theme…", icon: "symbol-color", run: pickTheme }, { label: "File Icon Theme…", icon: "file", run: pickIconTheme },
     { label: "Command Palette…", icon: "terminal", keys: "Ctrl+Shift+P", run: () => cmd.palette() }, { separator: true },
     { label: "Crash Reports…", icon: "bug", run: () => crashes.openReports() },
-    { label: "Linux Environment…", icon: "server-environment", run: async () => (await feat("env")).wizard() }, { label: "Check All-Files Access", icon: "shield", run: checkAllFiles }, { separator: true },
+    { label: "Linux Environment…", icon: "server-environment", run: async () => (await feat("env")).wizard() }, info.features?.allFiles === false ? null : { label: "Check All-Files Access", icon: "shield", run: checkAllFiles }, { separator: true },
+    { label: "What Is This?", icon: "question", run: () => guide.whatIsThis() }, { label: "Take the Tour", icon: "compass", run: () => guide.startTour() },
     { label: "About CodeForge", icon: "info", run: about },
   ], x, y);
 }
 function moreMenu(x, y) {
   contextMenu([
-    { label: "Source Control", icon: "source-control", run: () => showView("git") }, { label: "Run & Preview", icon: "debug-alt", run: () => showView("run") }, { label: "Extensions", icon: "extensions", run: () => showView("extensions") }, { label: "AI Assistant", icon: "sparkle", run: () => showView("ai") }, { separator: true },
+    { label: "Search in Files", icon: "search", run: () => showView("search") }, { label: "Source Control", icon: "source-control", run: () => showView("git") }, { label: "Run & Preview", icon: "debug-alt", run: () => showView("run") }, { label: "Extensions", icon: "extensions", run: () => showView("extensions") }, { label: "AI Assistant", icon: "sparkle", run: () => showView("ai") }, { separator: true },
     { label: "Command Palette", icon: "terminal", run: () => cmd.palette() }, { label: "Go to File…", icon: "go-to-file", run: () => cmd.quickOpen() }, { label: "Open Folder…", icon: "folder-opened", run: handlers.openProjectMenu },
-    { label: "Account / GitHub", icon: "account", run: () => accountMenu(x, y - 100) }, { label: "Settings", icon: "settings-gear", run: sv.open },
+    { label: "Account / GitHub", icon: "account", run: () => accountMenu(x, y - 100) }, { label: "Settings", icon: "settings-gear", run: sv.open }, { separator: true },
+    { label: "What Is This?", icon: "question", run: () => guide.whatIsThis() }, { label: "Take the Tour", icon: "compass", run: () => guide.startTour() },
   ], x, y);
 }
 async function pickAppearance() {
@@ -410,6 +433,7 @@ export const CREDITS = {
     ["Android WebView · Kotlin", "https://developer.android.com", "the native shell: storage, PTY, services, Keystore"],
   ],
 };
+const siteUrl = (p) => (info.site || "https://github.com/SaurabhArt111/CodeForge").replace(/\/$/, "") + (info.site ? "/" + p : "");
 async function about() {
   const row = ([n, u, d]) => h("li", h("button.link", { type: "button", onclick: () => N.sys.openUrl(u) }, n), " – ", d);
   const el = h("div.about-page.selectable",
@@ -422,7 +446,7 @@ async function about() {
     h("h2", "This device"), h("p.about-mono", `${info.device}
 Bridge: ${bridgeMode}
 Workspace: ${info.paths.home}`),
-    h("div.about-actions", h("button.btn", { onclick: () => cmd.run("sys.crashes") }, "Crash reports"), h("button.btn", { onclick: () => N.sys.openUrl("https://github.com/SaurabhArt111/CodeForge/blob/main/THIRD_PARTY_NOTICES.md") }, "Open-source licenses"), h("button.btn", { onclick: () => N.sys.openUrl("https://github.com/SaurabhArt111/CodeForge") }, "Source on GitHub")));
+    h("div.about-actions", h("button.btn", { onclick: () => cmd.run("help.privacy") }, "Privacy policy"), h("button.btn", { onclick: () => cmd.run("sys.crashes") }, "Crash reports"), h("button.btn", { onclick: () => N.sys.openUrl("https://github.com/SaurabhArt111/CodeForge/blob/main/THIRD_PARTY_NOTICES.md") }, "Open-source licenses"), h("button.btn", { onclick: () => N.sys.openUrl("https://github.com/SaurabhArt111/CodeForge") }, "Source on GitHub")));
   ed.openCustom("about", "About", { iconName: "info", render: (box) => { box.classList.add("about-wrap"); box.replaceChildren(el); } });
 }
 
@@ -431,14 +455,19 @@ function showWelcome() {
   ed.openCustom("welcome", "Welcome", {
     iconName: "home",
     render(el) {
-      const recents = settings.state.recent.slice(0, 8);
-      const card = (ic, t, d, fn) => h("button.wcard", { onclick: fn }, icon(ic), h("div", h("div.wt", t), h("div.muted", d)));
-      el.append(h("div.welcome", h("h1", "CodeForge"), h("p.muted", "A real code editor, terminal and live server , native on Android."),
-        h("div.wgrid",
-          card("folder-opened", "Open Folder", "Browse storage, import from device", handlers.openProjectMenu), card("file-zip", "Open ZIP Project", "Extract and edit an archive", handlers.openZip),
-          card("repo-clone", "Clone Repository", "From GitHub or any Git URL", handlers.cloneRepo), card("new-folder", "New Project", "HTML, Node, Python, Vite…", handlers.newProject),
-          card("terminal", "Terminal", "Android shell or Linux (Alpine, Debian, Ubuntu)", () => term.create()), card("sparkle", "AI Assistant", "Claude, OpenAI, Gemini, Copilot models…", () => showView("ai"))),
-        recents.length ? h("div", h("h3", "Recent"), ...recents.map((p) => h("div.row", { onclick: () => openFolder(p), style: { paddingLeft: 0 } }, icon("folder"), h("span.label", P.base(p)), h("span.meta", P.dir(p))))) : null));
+      const recents = settings.state.recent.slice(0, 5);
+      const row = (ic, t, d, fn) => h("button.wl-row", { type: "button", onclick: fn }, icon(ic), h("span", t), d ? h("span.muted", d) : null);
+      el.append(h("div.welcome.wl",
+        h("h1", recents.length ? "Welcome back" : "What do you want to build?"),
+        h("p.wl-lead", recents.length ? "Pick up where you left off, or start something new." : "Start with a ready-made project, or bring your own."),
+        h("div.wl-start",
+          h("button.wl-new", { type: "button", onclick: handlers.newProject }, icon("new-folder"), h("b", "New project"), h("span", "Web page, Python, Node and more")),
+          h("div.wl-list",
+            row("folder-opened", "Open a folder", "from this device", handlers.openProjectMenu), row("file-zip", "Open a ZIP file", "", handlers.openZip),
+            row("repo-clone", "Copy from GitHub", "clone", handlers.cloneRepo), row("agent", "Let an agent build it", "AI", () => cmd.run("agents.new")))),
+        recents.length ? h("section.wl-recent", h("h2", "Recent projects"), h("div.wl-list", ...recents.map((p) => row("folder", P.base(p), P.base(P.dir(p)), () => openFolder(p))))) : null,
+        settings.get("ui.tips") ? guide.checklist() : null,
+        h("div.wl-help", h("button.btn.wl-tour", { type: "button", onclick: () => guide.startTour() }, icon("compass"), "Take the tour"), h("button.btn", { type: "button", onclick: () => guide.whatIsThis() }, icon("question"), "What is this?"))));
     },
   });
 }
@@ -538,7 +567,13 @@ function registerCommands() {
   R("run.livefile", "Open Active File in Live Preview", () => { const p = ed.activeTab()?.path; if (p) handlers.livePreview(p); }, { category: "Live Server" });
   R("run.stop", "Stop Live Server", async () => (await feat("live")).stopAll(), { category: "Live Server" });
   R("run.npm", "Run npm Script…", async () => (await feat("run")).npmScripts(), { category: "Run" });
-  R("sys.files", "Grant All-Files Access", checkAllFiles, { category: "System" });
+  if (info.features?.allFiles !== false) R("sys.files", "Grant All-Files Access", checkAllFiles, { category: "System" });
+  R("run.menu", "Run…", () => { const r = $("#btn-run").getBoundingClientRect(); runMenu(r.left, r.bottom + 4); }, { category: "Run", icon: "play" });
+  R("file.saveBack", "Save Back to the Original Folder…", () => of.saveBack(ws.root), { category: "File", icon: "cloud-upload" });
+  R("help.tour", "Take the Tour", () => guide.startTour(), { category: "Help", icon: "compass" });
+  R("help.what", "What Is This? (explains any button)", () => guide.whatIsThis(), { category: "Help", icon: "question" });
+  R("help.tips", "Show All Tips Again", () => guide.resetTips(), { category: "Help" });
+  R("help.privacy", "Privacy Policy", () => N.sys.openUrl(siteUrl("privacy")), { category: "Help" });
   R("help.about", "About CodeForge", about, { category: "Help" });
   R("sys.crashes", "View Crash Reports", () => crashes.openReports(), { category: "Developer" });
   R("sys.diagnostics", "Copy Diagnostics", async () => { await copyText(await N.crash.diagnostics()); toast("Diagnostics copied"); }, { category: "Developer" });

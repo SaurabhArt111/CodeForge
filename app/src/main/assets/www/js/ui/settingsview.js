@@ -13,9 +13,10 @@ const FONTS = ["JetBrains Mono", "Cascadia Code", "Fira Code", "monospace"];
 const S = (key, label, type, extra = {}) => ({ key, label, type, ...extra });
 export const SCHEMA = [
   ["Appearance", [
-    S("ui.fontScale", "Text size , everything (%)", "number", { min: 70, max: 170, step: 5, hint: "Scales menus, tabs, sidebar, panels, the editor and the terminal together. Editor/terminal size below are multiplied by this." }), S("ui.appearance", "Appearance", "select", { options: ["system", "light", "dark", "theme"], hint: "system = follow the phone (light by day, dark at night); theme = always use the Color Theme below" }), S("ui.themeLight", "Theme when light", "theme"), S("ui.themeDark", "Theme when dark", "theme"), S("ui.theme", "Color Theme (when Appearance is “theme”)", "theme"), S("ui.iconTheme", "File Icon Theme", "icontheme"), 
+    S("ui.fontScale", "Text size, everything (%)", "number", { min: 70, max: 170, step: 5, hint: "Scales menus, tabs, sidebar, panels, the editor and the terminal together. Editor/terminal size below are multiplied by this." }), S("ui.appearance", "Appearance", "select", { options: ["system", "light", "dark", "theme"], hint: "system = follow the phone (light by day, dark at night); theme = always use the Color Theme below" }), S("ui.themeLight", "Theme when light", "theme"), S("ui.themeDark", "Theme when dark", "theme"), S("ui.theme", "Color Theme (when Appearance is “theme”)", "theme"), S("ui.iconTheme", "File Icon Theme", "icontheme"), 
     S("ui.openUrlWith", "Open links (vite “o”, xdg-open, terminal/editor links) with", "select", { options: ["browser", "preview"], hint: "browser = your default Android browser; preview = in-app preview for local URLs" }),
   ]],
+  ["Help", [S("ui.tips", "Show tips", "bool", { hint: "Short explanations that appear once, the first time you use something" })]],
   ["Keyboard & Touch", [
     S("ui.mobileKeyBar", "Extra key row on touch keyboards", "bool"),
     S("ui.keyboard", "On-screen keyboard when you tap the editor / terminal", "select", { options: ["ask", "auto"], hint: "ask = a small prompt (or the floating keyboard button) opens it; auto = opens right away" }),
@@ -45,7 +46,7 @@ export const SCHEMA = [
   ]],
   ["Git & GitHub", [S("git.userName", "User name", "text"), S("git.userEmail", "User email", "text"), S("git.autoFetch", "Auto fetch", "bool"), S("github.clientId", "OAuth App client ID (device flow)", "text", { hint: "Create an OAuth App on GitHub with Device Flow enabled. Leave blank to use the build-time value, or sign in with a token." })]],
   ["AI Assistant", [
-    S("ai.temperature", "Temperature", "number", { min: 0, max: 2, step: 0.1 }),
+    S("ai.temperature", "Temperature (leave empty for the default)", "text", { hint: "0 to 2: lower is more predictable. Not used with Claude models." }),
     S("ai.agentConfirm", "Ask before the agent runs commands / writes files", "bool"), S("ai.terminalAccess", "Terminal access for the agent", "select", { options: ["ask", "auto", "off"], hint: "ask = confirm each command (or allow all in a chat) · auto = run without asking, risky commands still ask · off = no terminals" }), S("ai.maxTerminals", "Most terminals the agent may keep open", "number", { min: 1, max: 12 }), S("ai.maxSteps", "Most steps the agent may take per request", "number", { min: 5, max: 200 }), S("ai.review", "Review AI changes in", "select", { options: ["editor", "dialog"], hint: "editor = a diff tab where you can revert single changes or edit before applying · dialog = a small dialog" }), S("ai.followAgent", "Open the files the agent edits so I see the changes appear", "bool"), S("ai.autoApply", "Apply AI file changes from chat automatically (no review)", "bool", { hint: "Chat replies can contain “FILE: path” blocks; normally you review the diff and tap Apply" }), S("ai.rules", "Use AGENTS.md / CLAUDE.md from the project as instructions", "bool"), S("ai.endpoint.custom", "Custom OpenAI-compatible endpoint", "text"), S("ai.endpoint.ollama", "Ollama endpoint", "text"), S("ai.systemPrompt", "Extra system prompt", "textarea"),
   ]],
   ["Extensions & Plugins", [S("extensions.registry", "Extension registry (Open VSX compatible)", "text"), S("plugins.registry", "CodeForge plugin registry URL (JSON)", "text")]],
@@ -68,6 +69,7 @@ function render(el) {
     const sec = h("section.set-sec", h("h3", title));
     for (const it of items) { const row = control(it); row.dataset.text = (it.label + " " + it.key + " " + title).toLowerCase(); sec.append(row); }
     sections.push(sec); body.append(sec);
+    if (title === "Help") { const r = h("div.set-row", h("div.set-info", h("div.set-label", "Tour"), h("div.muted", "One minute: where the important things are")), h("button.btn", { onclick: () => import("./guide.js").then((g) => g.startTour()) }, "Take the tour"), h("button.btn", { onclick: () => import("./guide.js").then((g) => g.resetTips()) }, "Show all tips again")); r.dataset.text = "help tour tips guide callout beginner"; sec.append(r); }
     if (title === "AI Assistant") {   // providers, keys, models and coding CLIs live in the AI module
       const box = h("div.set-ai"); box.dataset.search = "ai provider key api model cli claude codex"; sec.append(box);
       import("../features/ai.js").then((m) => m.renderSettings?.(box)).catch(() => {});
@@ -106,7 +108,7 @@ function control(it) {
     case "scheme": { input = select([["follow-theme", "Follow editor theme"]], v, (x) => settings.set(it.key, x)); themes.loadSchemes().then((s) => { Object.keys(s).sort().forEach((n) => input.append(h("option", { value: n, selected: n === v }, n))); input.value = v; }); break; }
     default: input = h("span", String(v));
   }
-  return h("div.set-row", h("div.set-info", h("div.set-label", it.label), h("div.muted.set-key", it.hint || it.key)), input);
+  return h("div.set-row", h("div.set-info", h("div.set-label", it.label), h("div.muted.set-key" + (it.hint ? "" : ".raw"), it.hint || it.key)), input);
 }
 function select(opts, val, on) {
   const s = h("select", { onchange: (e) => on(e.target.value), style: { maxWidth: "260px" } }, ...opts.map(([v, l]) => h("option", { value: v, selected: v === val }, l)));

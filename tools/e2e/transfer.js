@@ -1,5 +1,6 @@
 // e2e (dev host): export a .cfbundle (projects + settings, exclusions honoured) and import it again.
 const { launch } = require("./lib"); const fs = require("fs"); const path = require("path");
+const DL = "/tmp/cf-dev/Download/"; fs.rmSync(DL, { recursive: true, force: true }); fs.mkdirSync(DL, { recursive: true });
 let fails = 0; const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) fails++; };
 for (const f of ["state.json", "settings.json"]) fs.rmSync("/tmp/cf-dev/cf/" + f, { force: true });
 const H = "/tmp/cf-dev/home"; fs.rmSync(H + "/xf1", { recursive: true, force: true }); fs.rmSync(H + "/imported/xf1", { recursive: true, force: true }); fs.rmSync(H + "/imported/xf1 2", { recursive: true, force: true });
@@ -15,10 +16,10 @@ for (const [f, c] of [["xf1/src/a.js", "console.log(1)"], ["xf1/node_modules/m/i
   ok(names.includes("xf1") && names.includes("Settings"), "export dialog lists projects + settings: " + names.slice(0, 6).join(","));
   await page.evaluate(() => { document.querySelectorAll(".xfer-top .zip-list .zip-row input").forEach((c) => { const n = c.closest(".zip-row").querySelector(".zip-name").textContent; if (n !== "xf1" && c.checked) c.click(); }); });
   await page.click('.zipdlg button:has-text("Create bundle")'); await page.waitForTimeout(2500);
-  const bundle = fs.readdirSync("/tmp/cf-dev/cf").find((f) => f.endsWith(".cfbundle"));
+  const bundle = fs.readdirSync(DL).find((f) => /\.cfbundle/.test(f));
   ok(!!bundle, "bundle file created: " + bundle);
-  const JSZip = require("/home/claude/work/android/CodeForge/tools/devhost/node_modules/jszip");
-  const z = await JSZip.loadAsync(fs.readFileSync("/tmp/cf-dev/cf/" + bundle)); const entries = Object.keys(z.files);
+  const JSZip = require("../devhost/node_modules/jszip");
+  const z = await JSZip.loadAsync(fs.readFileSync(DL + bundle)); const entries = Object.keys(z.files);
   const man = JSON.parse(await z.file("manifest.json").async("string")); const sets = JSON.parse(await z.file("settings.json").async("string"));
   ok(man.format === 1 && man.projects.join() === "xf1" && entries.includes("projects/xf1/src/a.js"), "manifest + project files inside: " + entries.filter((e) => !e.endsWith("/")).join(","));
   ok(!entries.some((e) => /node_modules/.test(e)), "node_modules left out by default");
@@ -26,12 +27,12 @@ for (const [f, c] of [["xf1/src/a.js", "console.log(1)"], ["xf1/node_modules/m/i
   // import it again
   fs.rmSync(H + "/xf1", { recursive: true, force: true });
   await page.evaluate(async () => { const { settings } = await import("/js/core/settings.js"); settings.set("editor.minimap", false); settings.set("editor.tabSize", 4); });
-  const res = await page.evaluate(async (b) => { const t = await import("/js/ui/transfer.js"); return t.importBundle({ path: "/tmp/cf-dev/cf/" + b, confirmDialog: false }); }, bundle);
+  const res = await page.evaluate(async (b) => { const t = await import("/js/ui/transfer.js"); return t.importBundle({ path: "/tmp/cf-dev/Download/" + b, confirmDialog: false }); }, bundle);
   ok(res?.projects?.join() === "xf1" && fs.readFileSync(H + "/imported/xf1/src/a.js", "utf8") === "console.log(1)", "project imported into the imported folder");
   ok(!fs.existsSync(H + "/imported/xf1/node_modules"), "excluded folders did not come along");
   ok(await page.evaluate(async () => { const { settings } = await import("/js/core/settings.js"); return settings.get("editor.minimap") === true && settings.get("editor.tabSize") === 3; }), "settings applied on import");
   // second import must not overwrite
-  const res2 = await page.evaluate(async (b) => (await (await import("/js/ui/transfer.js")).importBundle({ path: "/tmp/cf-dev/cf/" + b, confirmDialog: false })), bundle);
+  const res2 = await page.evaluate(async (b) => (await (await import("/js/ui/transfer.js")).importBundle({ path: "/tmp/cf-dev/Download/" + b, confirmDialog: false })), bundle);
   ok(fs.existsSync(H + "/imported/xf1 2/src/a.js"), "importing twice keeps both copies (xf1 2)");
   // not a bundle
   fs.writeFileSync("/tmp/cf-dev/cf/bad.zip", await new JSZip().file("x.txt", "x").generateAsync({ type: "nodebuffer" }));

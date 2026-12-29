@@ -139,7 +139,7 @@ export async function createTemplate() {
   await A.N.fs.mkdir(dir);
   await A.N.fs.writeText(P.join(dir, "plugin.json"), JSON.stringify({ id, name: id, version: "0.1.0", description: "My CodeForge plugin", main: "index.js", permissions: ["editor", "ui", "commands"] }, null, 2) + "\n");
   await A.N.fs.writeText(P.join(dir, "index.js"), `// CodeForge plugin: runs in a sandboxed iframe. API: cf.commands, cf.editor, cf.ui, cf.fs, cf.terminal, cf.net, cf.storage\ncf.commands.register("shout", "Make selection UPPERCASE", async () => {\n  const sel = await cf.editor.getSelection();\n  if (!sel) return cf.ui.toast("Select some text first", "warn");\n  await cf.editor.replaceSelection(sel.toUpperCase());\n});\n\ncf.ui.status("hello", { text: "${id}", tooltip: "Hello plugin loaded" });\ncf.log("ready");\n`);
-  await loadAll(); A.ed.openFile(P.join(dir, "index.js")); A.toast("Plugin created , open the palette and run “Make selection UPPERCASE”", { timeout: 6000 });
+  await loadAll(); A.ed.openFile(P.join(dir, "index.js")); A.toast("Plugin created. Open the palette and run “Make selection UPPERCASE”", { timeout: 6000 });
 }
 
 export function renderInto(el) {

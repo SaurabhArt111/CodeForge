@@ -16,7 +16,7 @@ export const setInfo = (i) => (info = i);
 /** Generic browser. mode: "folder" (choose dir) | "file" (choose file) | "save" (choose dir + name). Returns a path or undefined. */
 export async function browse({ mode = "folder", title = "Open Folder", start, okLabel, filter, saveName = "" } = {}) {
   const roots = await N.sys.storageRoots();
-  const hasAll = await N.sys.hasAllFiles().catch(() => true);
+  const hasAll = info?.features?.allFiles === false || (await N.sys.hasAllFiles().catch(() => true));   // the Google Play build has no such permission to ask for
   let cwd = start || (ws.root ? P.dir(ws.root) : roots[0]?.path) || "/";
   let showHidden = settings.state.browseHidden ?? false;
   let sortBy = "name";
@@ -103,7 +103,7 @@ export async function importFolderFromDevice() {
   const dest = P.join(importDir(), await uniqueIn(importDir(), picked.name || "folder"));
   const r = await jobs.run({ title: `Importing “${picked.name}”`, kind: "import", icon: "cloud-download", blocking: true, cancellable: false, doneText: `Imported “${picked.name}”` }, async (job) => {
     const off = N.on("archive.progress", (d) => job.update(`${d.count} files copied…`, -1));
-    try { await N.fs.mkdir(dest); const res = await N.sys.importTree(picked.uri, dest); job.doneText = `Imported ${res.count} files from “${picked.name}”`; return dest; }
+    try { await N.fs.mkdir(dest); const res = await N.sys.importTree(picked.uri, dest); job.doneText = `Imported ${res.count} files from “${picked.name}”`; if (info?.features?.syncBack !== false) { (settings.state.linked ||= {})[dest] = { uri: picked.uri, name: picked.name || "folder", at: Date.now() }; settings.saveState(); } return dest; }
     catch (e) { await N.fs.rm(dest).catch(() => {}); throw e; }   // no half-copied folder left behind
     finally { off(); }
   });
@@ -122,6 +122,24 @@ export async function importFilesFromDevice(mimes, dest = importDir()) {
 }
 
 async function uniqueIn(dir, name) { let n = name, i = 2; while (await N.fs.exists(P.join(dir, n))) n = `${name} ${i++}`; return n; }
+
+/** Copies what you changed in an imported project back into the folder it came from. Nothing is deleted there. */
+export async function saveBack(root) {
+  const link = root && settings.state.linked?.[root];
+  if (!link) return toast("This project was not imported from a folder. Use Export instead.", { kind: "info" });
+  if (!(await confirm(`Copy your changes into “${link.name}”?`, { title: "Save back", okLabel: "Save back", detail: "Files you changed or added replace the ones in the original folder. Nothing is deleted there. node_modules is left out." }))) return;
+  const bk = busy("Saving back…"); const off = N.on("archive.progress", (d) => bk.update(`${d.count} files copied…`));
+  const started = Date.now();
+  const go = async (since) => { const r = await N.sys.syncTree(root, link.uri, ["node_modules"], since); link.at = started; settings.saveState(); toast(r.count ? `Saved ${r.count} file${r.count === 1 ? "" : "s"} to “${link.name}”` : "Nothing has changed since last time", { kind: "success" }); };
+  try { await go(link.at || 0); bk.close(); off(); }
+  catch (e) {   // the folder moved, or Android forgot the permission: let the user pick it again
+    bk.close(); off();
+    if (!(await confirm(`CodeForge can no longer write to “${link.name}”. Choose the folder again?`, { title: "Folder not available", okLabel: "Choose folder", detail: e.message || "" }))) return;
+    const p = await N.sys.pickFolder().catch(() => null); if (!p) return;
+    link.uri = p.uri; link.name = p.name || link.name; settings.saveState();
+    try { await go(0); } catch (e2) { toastError(e2); }
+  }
+}
 
 /** Extract a ZIP into <imported>/<zipname> and return the project folder. The copy CodeForge itself made of the ZIP is deleted afterwards. */
 export async function openZipAsProject(zipPath) {

@@ -1,57 +1,63 @@
 # Building CodeForge
 
-## Requirements
-- JDK 17
-- Android SDK: platform 34, build-tools 34.0.0, NDK 26.1.x, CMake 3.22.1
-- Internet access for Gradle to fetch AGP / Kotlin / `androidx.webkit:webkit:1.11.0`
+## What you need
+- Android Studio (it brings a JDK), or JDK 17 or newer
+- Android SDK: platform 36, NDK 28.2.13676358, CMake 3.22.1
+- Internet access for the first build (Gradle 8.13, Android Gradle plugin 8.13.2, Kotlin 2.2, `androidx.webkit` 1.14.0)
 
 ## Build
+Open the folder in Android Studio and press Run, or:
+
 ```sh
-echo "sdk.dir=/path/to/Android/Sdk" > local.properties
-./gradlew assembleDebug          # -> app/build/outputs/apk/debug/app-debug.apk
+echo "sdk.dir=/path/to/Android/Sdk" > local.properties   # Android Studio does this for you
+./gradlew assembleFullDebug      # app/build/outputs/apk/full/debug/     to try things out
+./gradlew releasePlay            # release/CodeForge-<version>-play.aab  for Google Play
+./gradlew releaseApk             # release/CodeForge-v<version>.apk      for the website and GitHub
 ```
-Or open the folder in Android Studio (Koala or newer) and press Run.
 
-### GitHub sign-in
-Create an OAuth App on GitHub with **Device Flow enabled** and pass its client id (no secret needed):
-```sh
-./gradlew assembleDebug -PCODEFORGE_GITHUB_CLIENT_ID=Iv1.xxxxxxxx
-```
-(or set the `CODEFORGE_GITHUB_CLIENT_ID` environment variable). You can also paste the client id at runtime in
-*Settings → GitHub*, and a Personal Access Token always works as a fallback.
+There are two versions of the app, `play` and `full`. What differs is in [PLAY_STORE.md](PLAY_STORE.md#two-versions). In Android Studio you pick one under *Build Variants*.
 
-### CI (GitHub Actions)
-`.github/workflows/android.yml` uses the SDK that is preinstalled on `ubuntu-latest` and installs platform 34, build-tools 34.0.0, NDK 26.1.10909125 and
-CMake 3.22.1 with its `sdkmanager` (no third-party setup action , `android-actions/setup-android` fails on current runners with
-"Failed to find package 'tools'"). Download the APK from the run's artifacts.
+Release builds need your upload key. `tools/release/make-keystore` (.bat or .sh) creates it once, outside of the project. Everything about Google Play is in [PLAY_STORE.md](PLAY_STORE.md).
 
-### Release build
-Add your own signing config to `app/build.gradle.kts` (none is shipped) and run `./gradlew assembleRelease`.
+## Settings for the build
+In `gradle.properties`, as `-P…`, or as an environment variable:
 
-## Develop the UI without Android
-The whole front end lives in `app/src/main/assets/www` (plain ES modules, no build step).
+| Name | Meaning |
+|---|---|
+| `CODEFORGE_SITE_URL` | Your website. The app opens `<site>/privacy` and sends "Report this reply" to `<site>/report`. |
+| `CODEFORGE_GITHUB_CLIENT_ID` | Client id of a GitHub OAuth app with **Device Flow enabled** (no secret needed). Without it people can paste an id in *Settings → GitHub* or use a personal access token. |
+
+## GitHub Actions
+- `.github/workflows/android.yml` builds a debug APK of both versions on every push.
+- `.github/workflows/play-release.yml` builds the signed bundle for Google Play when you start it.
+
+## Work on the interface without Android
+The whole front end is in `app/src/main/assets/www` (plain ES modules, no build step).
 ```sh
 cd tools/devhost && npm install     # first time
-node server.js                      # http://127.0.0.1:8780 , emulates the native bridge on your machine
+node server.js                      # http://127.0.0.1:8780, emulates the Android side on your computer
 ```
-`tools/e2e/*.js` are Playwright scripts that drive the UI against the dev host
-(`NODE_PATH=$(npm root -g) node ../e2e/core.js`).
+`CF_CHANNEL=play node server.js` shows the Google Play version. To refresh the vendored libraries (Monaco, xterm, isomorphic-git, Prettier …): `cd tools && node vendor.mjs`.
 
-To refresh vendored web libraries (Monaco, xterm, isomorphic-git, Prettier, …): `cd tools && node vendor.mjs`.
-
-## Web version (optional)
+## Web version
 ```sh
-tools/web/build.sh                  # -> web-dist/ (copy of the UI + PWA manifest + service worker; the Android app is untouched)
+tools/web/build.sh                  # web-dist/: a copy of the interface plus manifest and service worker
 cd web-dist && python3 -m http.server 8790
 ```
-Deploy `web-dist/` to any static host over HTTPS (e.g. GitHub Pages) to get an installable, offline-capable app. It talks to `core/webhost.js`
-instead of the native bridge (enabled by `window.__CF_WEB`). Git/AI/Open VSX requests are subject to browser CORS; for Git hosts that block CORS you can
-set a proxy you trust: `localStorage.setItem("cf.corsProxy", "https://your-proxy.example")` (credentials pass through it , host your own).
-Tests: `node tools/e2e/web.js` against the served `web-dist`.
+Put `web-dist/` on any static host with HTTPS to get an installable app that works offline. It uses `core/webhost.js` instead of the Android side. Git, AI and Open VSX requests are subject to the browser's CORS rules; for Git hosts that block them you can set a proxy you trust: `localStorage.setItem("cf.corsProxy", "https://your-proxy.example")`. Access tokens pass through it, so host your own.
 
 ## Tests
-`tools/e2e/{smoke,core,features1,features2,features3,features4,mobile,exthost}.js` run against the dev host (`sh tools/devhost/restart.sh` first); `web.js` runs against the web build.
+They need [Playwright](https://playwright.dev) and run in headless Chromium.
+```sh
+sh tools/e2e/run-all.sh             # every suite; or name some: run-all.sh core v90
+node tools/release/check-play.mjs   # Google Play rules
+```
+`tools/e2e/web.js` tests the web version, `tools/e2e/site.js` the website (see DEPLOY.md).
 
-## Linux userland (optional, on device)
-Terminal → *Set up Linux environment* downloads an Alpine rootfs and runs it with proot
-(`libproot*.so` are shipped as native libs). This needs network access on first run.
+## Pictures
+```sh
+node tools/e2e/product-shots.js shots                # screenshots from the real interface
+node tools/e2e/guide-shots.js                        # the guide on the website
+python3 website/scripts/site-images.py shots         # website and README
+node tools/release/store-graphics.js shots           # Google Play listing
+```

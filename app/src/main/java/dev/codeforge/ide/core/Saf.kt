@@ -72,6 +72,52 @@ object Saf {
         return count
     }
 
+    /**
+     * Copies files of [srcDir] that are new or changed after [since] into the folder behind [treeUri], keeping the folder layout.
+     * Files are overwritten in place; nothing is ever deleted on the other side. Returns the number of files written.
+     */
+    fun syncTree(srcDir: File, treeUri: Uri, exclude: List<String>, since: Long, progress: (Int) -> Unit): Int {
+        val r = ctx.contentResolver
+        var count = 0
+        fun children(docId: String): Map<String, Pair<String, Boolean>> {
+            val out = HashMap<String, Pair<String, Boolean>>()
+            r.query(
+                DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId),
+                arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE),
+                null, null, null
+            )?.use { c -> while (c.moveToNext()) out[c.getString(1) ?: continue] = Pair(c.getString(0), c.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR) }
+            return out
+        }
+        fun changed(dir: File): Boolean = (dir.listFiles() ?: emptyArray()).any { k ->
+            if (java.nio.file.Files.isSymbolicLink(k.toPath()) || ZipTools.skipped(k.name, exclude)) false
+            else if (k.isDirectory) changed(k) else k.lastModified() > since
+        }
+        fun walk(dir: File, docId: String) {
+            val there = children(docId)
+            val parent = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+            for (k in dir.listFiles() ?: emptyArray()) {
+                if (java.nio.file.Files.isSymbolicLink(k.toPath()) || ZipTools.skipped(k.name, exclude)) continue
+                val hit = there[k.name]
+                if (k.isDirectory) {
+                    if (!changed(k)) continue
+                    val id = if (hit != null && hit.second) hit.first
+                        else DocumentsContract.getDocumentId(DocumentsContract.createDocument(r, parent, DocumentsContract.Document.MIME_TYPE_DIR, k.name) ?: throw IOException("Cannot create folder ${k.name}"))
+                    walk(k, id)
+                } else if (k.lastModified() > since) {
+                    // application/octet-stream keeps the exact file name (some providers add an extension for other types)
+                    val doc = if (hit != null && !hit.second) DocumentsContract.buildDocumentUriUsingTree(treeUri, hit.first)
+                        else DocumentsContract.createDocument(r, parent, "application/octet-stream", k.name) ?: throw IOException("Cannot create ${k.name}")
+                    exportFile(k, doc)
+                    count++
+                    if (count % 10 == 0) progress(count)
+                }
+            }
+        }
+        walk(srcDir, DocumentsContract.getTreeDocumentId(treeUri))
+        progress(count)
+        return count
+    }
+
     /** Copies [srcDir] into the picked tree as a new sub-folder named like the source. */
     fun exportTree(srcDir: File, treeUri: Uri, exclude: List<String> = emptyList(), progress: (Int) -> Unit): Int {
         val r = ctx.contentResolver

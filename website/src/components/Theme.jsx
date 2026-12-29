@@ -13,7 +13,7 @@ function apply(mode) {
   const dark = mode === "dark" || (mode === "system" && (mq()?.matches ?? true));
   const el = document.documentElement;
   el.dataset.theme = dark ? "dark" : "light"; el.dataset.themeMode = mode;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#1f1f1f" : "#ffffff");
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#111214" : "#f5f6f7");
 }
 
 export function useTheme() {
